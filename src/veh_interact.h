@@ -103,6 +103,7 @@ class veh_interact
         // vehicle part mount position, only set during constructor
         // functionally, this works as the cursor position for the top-down vehicle view
         // see vehicle::build_interact_menu for initial assignment
+        int cursor_deck = 0;
         point_rel_ms cursor_vp_mount = point_rel_ms::zero;
         /* starting offset for vehicle parts description display and max offset for scrolling */
         int start_at = 0;

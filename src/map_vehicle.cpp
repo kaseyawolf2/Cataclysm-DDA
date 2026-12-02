@@ -1354,9 +1354,10 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
             if( parts_to_move.empty() ) {
                 next_pos = veh_part.precalc[1];
             }
-            if( has_flag( ter_furn_flag::TFLAG_RAMP_UP, src + dp + next_pos ) ) {
+            const auto ramp_pos = src + dp + next_pos - tripoint( 0, 0, veh_part.mount_z );
+            if( has_flag( ter_furn_flag::TFLAG_RAMP_UP, ramp_pos ) ) {
                 psg_offset_z += 1;
-            } else if( has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, src + dp + next_pos ) ) {
+            } else if( has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, ramp_pos ) ) {
                 psg_offset_z -= 1;
             }
 

@@ -643,7 +643,7 @@ bool map::draw_maptile( const catacurses::window &w, const tripoint_bub_ms &p,
     int veh_part = 0;
     const vehicle *veh = veh_at_internal( p, veh_part );
     if( veh != nullptr ) {
-        const vpart_display vd = veh->get_display_of_tile( veh->part( veh_part ).mount );
+        const vpart_display vd = veh->get_display_of_tile( veh->part( veh_part ).mount_pos_3d() );
         sym = vd.symbol_curses;
         tercol = vd.color;
         item_sym.clear(); // clear the item symbol so `sym` is used instead.
@@ -728,7 +728,7 @@ void map::draw_from_above( const catacurses::window &w, const tripoint_bub_ms &p
         tercol = curr_furn.color();
     } else if( ( veh = veh_at_internal( p, part_below ) ) != nullptr ) {
         const vpart_position vpp( const_cast<vehicle &>( *veh ), part_below );
-        const vpart_display vd = veh->get_display_of_tile( vpp.mount_pos(), true, true, true );
+        const vpart_display vd = veh->get_display_of_tile( vpp.mount_pos_3d(), true, true, true );
         const int roof = veh->roof_at_part( part_below );
         sym = vd.symbol_curses;
         tercol = roof >= 0 || vpp.obstacle_at_part() ? c_light_gray : c_light_gray_cyan;

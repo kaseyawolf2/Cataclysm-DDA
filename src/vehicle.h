@@ -464,9 +464,11 @@ struct vehicle_part {
         point_rel_ms mount;
 
         /** Permanent deck offset from the vehicle origin.  This is distinct from
-         * the temporary ramp displacement in precalc and is not yet used for
-         * positioning or mounting parts. */
+         * the temporary ramp displacement in precalc and identifies parts on the same deck. */
         int mount_z = 0;
+        tripoint_rel_ms mount_pos_3d() const {
+            return tripoint_rel_ms( mount, mount_z );
+        }
 
         /** mount translated to face.dir [0] and turn_dir [1] */
         std::array<tripoint_rel_ms, 2> precalc = { { tripoint_rel_ms( -1, -1, 0 ), tripoint_rel_ms( -1, -1, 0 ) } };
@@ -873,6 +875,7 @@ class vehicle
         global_variables::impl_t values;
         bool has_structural_part( const point &dp ) const;
         bool has_structural_part( const point_rel_ms &dp ) const;
+        bool has_structural_part( const tripoint_rel_ms &dp ) const;
         bool is_structural_part_removed() const;
         void open_or_close( map &here, int part_index, bool opening );
         void lock_or_unlock( int part_index, bool locking );
@@ -1139,6 +1142,7 @@ class vehicle
          * @return true if the part can be mounted at specified position.
          */
         ret_val<void> can_mount( const point_rel_ms &dp, const vpart_info &vpi ) const;
+        ret_val<void> can_mount( const tripoint_rel_ms &dp, const vpart_info &vpi ) const;
 
         // @returns true if part \p vp_to_remove can be uninstalled
         ret_val<void> can_unmount( const vehicle_part &vp_to_remove, bool allow_splits = false ) const;
@@ -1146,6 +1150,7 @@ class vehicle
         // install a part of type \p type at mount \p dp
         // @return installed part index or -1 if can_mount(...) failed
         int install_part( map &here, const point_rel_ms &dp, const vpart_id &type );
+        int install_part( map &here, const tripoint_rel_ms &dp, const vpart_id &type );
 
         // install a part of type \p type at mount \p dp with \p base (std::move -ing it)
         // @return installed part index or -1 if can_mount(...) failed
@@ -1157,6 +1162,7 @@ class vehicle
         // install the given part \p vp (std::move -ing it)
         // @return installed part index or -1 if can_mount(...) failed
         int install_part( map &here, const point_rel_ms &dp, vehicle_part &&vp );
+        int install_part( map &here, const tripoint_rel_ms &dp, vehicle_part &&vp );
 
         struct rackable_vehicle {
             std::string name;
@@ -1290,6 +1296,8 @@ class vehicle
         vehicle_part_with_feature_range<vpart_bitflags> get_enabled_parts( vpart_bitflags f ) const;
         /**@}*/
 
+        std::vector<int> parts_at_relative( const tripoint_rel_ms &dp, bool use_cache,
+                                            bool include_fake = false ) const;
         // returns the list of indices of parts at certain position (not accounting frame direction)
         std::vector<int> parts_at_relative( const point_rel_ms &dp, bool use_cache,
                                             bool include_fake = false ) const;
@@ -1474,6 +1482,7 @@ class vehicle
 
         tripoint_bub_ms mount_to_tripoint( map *here,  const point_rel_ms &mount ) const;
         tripoint_abs_ms mount_to_tripoint_abs( const point_rel_ms &mount ) const;
+        tripoint_abs_ms mount_to_tripoint_abs( const tripoint_rel_ms &mount ) const;
         tripoint_bub_ms mount_to_tripoint( map *here, const point_rel_ms &mount,
                                            const point_rel_ms &offset ) const;
         tripoint_abs_ms mount_to_tripoint_abs( const point_rel_ms &mount,
@@ -1482,6 +1491,8 @@ class vehicle
         // Seek a vehicle part which obstructs tile with given coordinates relative to vehicle position
         int part_at( const point_rel_ms &dp ) const;
         int part_displayed_at( const point_rel_ms &dp, bool include_fake = false,
+                               bool below_roof = true, bool roof = true ) const;
+        int part_displayed_at( const tripoint_rel_ms &dp, bool include_fake = false,
                                bool below_roof = true, bool roof = true ) const;
         int roof_at_part( int p ) const;
 
@@ -1496,6 +1507,9 @@ class vehicle
         // @param roof if true roof parts are included
         // @returns filled vpart_display struct or default constructed if no part displayed
         vpart_display get_display_of_tile( const point_rel_ms &dp, bool rotate = true,
+                                           bool include_fake = true,
+                                           bool below_roof = true, bool roof = true ) const;
+        vpart_display get_display_of_tile( const tripoint_rel_ms &dp, bool rotate = true,
                                            bool include_fake = true,
                                            bool below_roof = true, bool roof = true ) const;
 

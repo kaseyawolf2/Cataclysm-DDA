@@ -299,6 +299,16 @@
   },
   {
     "type": "vehicle_part",
+    "id": "deck_ladder",
+    "copy-from": "aisle",
+    "name": { "str": "deck ladder" },
+    "description": "A ladder in an open section of decking.  Install another directly above or below it to climb between decks.",
+    "item": "aluminum_stepladder",
+    "looks_like": "aisle",
+    "extend": { "flags": [ "DECK_LADDER" ] }
+  },
+  {
+    "type": "vehicle_part",
     "id": "aisle",
     "name": { "str": "aisle" },
     "looks_like": "t_metal_floor",

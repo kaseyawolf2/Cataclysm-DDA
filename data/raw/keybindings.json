@@ -2292,6 +2292,20 @@
   },
   {
     "type": "keybinding",
+    "id": "DECK_UP",
+    "category": "VEH_INTERACT",
+    "name": "Select deck up",
+    "bindings": [ { "input_method": "keyboard_any", "key": "=" } ]
+  },
+  {
+    "type": "keybinding",
+    "id": "DECK_DOWN",
+    "category": "VEH_INTERACT",
+    "name": "Select deck down",
+    "bindings": [ { "input_method": "keyboard_any", "key": "-" } ]
+  },
+  {
+    "type": "keybinding",
     "id": "INSTALL",
     "category": "VEH_INTERACT",
     "name": "Install part",

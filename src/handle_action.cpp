@@ -427,7 +427,7 @@ input_context game::get_player_input( std::string &action )
             if( uquit == QUIT_WATCH ) {
                 deathcam_msg_popup = std::make_unique<static_popup>();
                 deathcam_msg_popup
-                ->wait_message( c_red, _( "Press %s to accept your fate…" ), ctxt.get_desc( "QUIT" ) )
+                ->wait_message( c_red, _( "Press %s to accept your fateÃ¢â‚¬Â¦" ), ctxt.get_desc( "QUIT" ) )
                 .on_top( true );
             }
 
@@ -514,7 +514,7 @@ static void rcdrive( const point_rel_ms &d )
     } else if( !here.add_item_or_charges( dest, *rc_car ).is_null() ) {
         tripoint_bub_ms src( c );
         //~ Sound of moving a remote controlled car
-        sounds::sound( src, 6, sounds::sound_t::movement, _( "zzz…" ), true, "misc", "rc_car_drives" );
+        sounds::sound( src, 6, sounds::sound_t::movement, _( "zzzÃ¢â‚¬Â¦" ), true, "misc", "rc_car_drives" );
         player_character.mod_moves( -to_moves<int>( 1_seconds ) * 0.5 );
         here.i_rem( src, rc_car );
         // FIXME: migrate to abs
@@ -1738,7 +1738,7 @@ static void fire()
     }
 
     if( !you.try_break_relax_gas( _( "Your willpower asserts itself, and so do you!" ),
-                                  _( "You're too pacified to strike anything…" ) ) ) {
+                                  _( "You're too pacified to strike anythingÃ¢â‚¬Â¦" ) ) ) {
         return;
     }
 
@@ -2490,6 +2490,9 @@ bool game::do_regular_action( action_id &act, avatar &player_character,
             }
             break;
         case ACTION_MOVE_DOWN: {
+            if( move_between_vehicle_decks( -1 ) ) {
+                break;
+            }
             if( player_character.is_mounted() ) {
                 auto *mon = player_character.mounted_creature.get();
                 if( !mon->has_flag( mon_flag_RIDEABLE_MECH ) ) {
@@ -2548,6 +2551,9 @@ bool game::do_regular_action( action_id &act, avatar &player_character,
         }
 
         case ACTION_MOVE_UP:
+            if( move_between_vehicle_decks( 1 ) ) {
+                break;
+            }
             if( player_character.is_mounted() ) {
                 auto *mon = player_character.mounted_creature.get();
                 if( !mon->has_flag( mon_flag_RIDEABLE_MECH ) ) {

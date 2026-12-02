@@ -2185,7 +2185,7 @@ bool vehicle::level_vehicle( map &here )
         if( prt.info().location != vpart_location_structure ) {
             continue;
         }
-        const tripoint_bub_ms part_pos = bub_part_pos( here, prt );
+        const tripoint_bub_ms part_pos = bub_part_pos( here, prt ) - tripoint( 0, 0, prt.mount_z );
         if( no_support.find( part_pos.z() ) == no_support.end() ) {
             no_support[part_pos.z()] = part_pos.z() > -OVERMAP_DEPTH;
         }
@@ -2214,7 +2214,7 @@ bool vehicle::level_vehicle( map &here )
             adjust_level = true;
             // drop unsupported parts 1 zlevel
             for( size_t prt = 0; prt < parts.size(); prt++ ) {
-                if( abs_part_pos( prt ).z() == zlevel ) {
+                if( abs_part_pos( prt ).z() - parts[prt].mount_z == zlevel ) {
                     dropped_parts.insert( static_cast<int>( prt ) );
                 }
             }

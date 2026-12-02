@@ -183,7 +183,7 @@ void DefaultRemovePartHandler::removed( map *here, vehicle &veh, const int part 
     // TODO: maybe do this for all the nearby NPCs as well?
     if( player_character.get_grab_type() == object_type::VEHICLE &&
         player_character.pos_bub() + player_character.grab_point == part_pos ) {
-        if( veh.parts_at_relative( vp.mount, false ).empty() ) {
+        if( veh.parts_at_relative( vp.mount_pos_3d(), false ).empty() ) {
             add_msg( m_info, _( "The vehicle part you were holding has been destroyed!" ) );
             player_character.grab( object_type::NONE );
         }
@@ -1249,6 +1249,11 @@ bool vehicle::has_structural_part( const point &dp ) const
 
 bool vehicle::has_structural_part( const point_rel_ms &dp ) const
 {
+    return has_structural_part( tripoint_rel_ms( dp, 0 ) );
+}
+
+bool vehicle::has_structural_part( const tripoint_rel_ms &dp ) const
+{
     for( const int elem : parts_at_relative( dp, false ) ) {
         const vehicle_part &vp = part( elem );
         const vpart_info &vpi = vp.info();
@@ -1276,6 +1281,11 @@ bool vehicle::is_structural_part_removed() const
 }
 
 ret_val<void> vehicle::can_mount( const point_rel_ms &dp, const vpart_info &vpi ) const
+{
+    return can_mount( tripoint_rel_ms( dp, 0 ), vpi );
+}
+
+ret_val<void> vehicle::can_mount( const tripoint_rel_ms &dp, const vpart_info &vpi ) const
 {
     const std::vector<int> parts_in_square = parts_at_relative( dp,
             /* use_cache = */ false, /* include_fake = */ false );
@@ -1343,7 +1353,9 @@ ret_val<void> vehicle::can_mount( const point_rel_ms &dp, const vpart_info &vpi 
             !has_structural_part( dp + point::east ) &&
             !has_structural_part( dp + point::south ) &&
             !has_structural_part( dp + point::west ) &&
-            !has_structural_part( dp + point::north ) ) {
+            !has_structural_part( dp + point::north ) &&
+            !has_structural_part( dp + tripoint::above ) &&
+            !has_structural_part( dp + tripoint::below ) ) {
             return ret_val<void>::make_failure( _( "Part needs to be adjacent to or on existing structure." ) );
         }
     }
@@ -1389,10 +1401,14 @@ ret_val<void> vehicle::can_mount( const point_rel_ms &dp, const vpart_info &vpi 
     return ret_val<void>::make_success();
 }
 
+static constexpr std::array<tripoint, 6> adjacent_mount_offsets = {{
+        tripoint::north, tripoint::east, tripoint::south, tripoint::west, tripoint::above, tripoint::below
+    }};
+
 ret_val<void> vehicle::can_unmount( const vehicle_part &vp_to_remove, bool allow_splits ) const
 {
     const vpart_info &vpi_to_remove = vp_to_remove.info();
-    const std::vector<int> parts_here = parts_at_relative( vp_to_remove.mount, false );
+    const std::vector<int> parts_here = parts_at_relative( vp_to_remove.mount_pos_3d(), false );
 
     // make sure there are no parts which require flags from this part
     for( const int elem : parts_here ) {
@@ -1441,8 +1457,8 @@ ret_val<void> vehicle::can_unmount( const vehicle_part &vp_to_remove, bool allow
 
     // find all the vehicle's tiles adjacent to the one we're removing
     std::vector<vehicle_part> adjacent_parts;
-    for( const point &offset : four_adjacent_offsets ) {
-        const std::vector<int> parts_over_there = parts_at_relative( vp_to_remove.mount + offset, false );
+    for( const tripoint &offset : adjacent_mount_offsets ) {
+        const std::vector<int> parts_over_there = parts_at_relative( vp_to_remove.mount_pos_3d() + offset, false );
         if( !parts_over_there.empty() ) {
             //Just need one part from the square to track the x/y
             adjacent_parts.push_back( parts[parts_over_there[0]] );
@@ -1491,21 +1507,21 @@ ret_val<void> vehicle::can_unmount( const vehicle_part &vp_to_remove, bool allow
 bool vehicle::is_connected( const vehicle_part &to, const vehicle_part &from,
                             const vehicle_part &excluded_part ) const
 {
-    const point_rel_ms target = to.mount;
-    const point_rel_ms excluded = excluded_part.mount;
+    const tripoint_rel_ms target = to.mount_pos_3d();
+    const tripoint_rel_ms excluded = excluded_part.mount_pos_3d();
 
-    std::queue<point_rel_ms> queue;
-    std::unordered_set<point_rel_ms> visited;
+    std::queue<tripoint_rel_ms> queue;
+    std::unordered_set<tripoint_rel_ms> visited;
 
-    queue.push( from.mount );
-    visited.insert( from.mount );
+    queue.push( from.mount_pos_3d() );
+    visited.insert( from.mount_pos_3d() );
     while( !queue.empty() ) {
-        const point_rel_ms current_pt = queue.front();
+        const tripoint_rel_ms current_pt = queue.front();
         queue.pop();
 
-        // in this case BFS "edges" are north/east/west/south tiles, diagonals don't connect
-        for( const point &offset : four_adjacent_offsets ) {
-            const point_rel_ms next = current_pt + offset;
+        // in this case BFS "edges" are face-adjacent tiles on the same or neighboring decks
+        for( const tripoint &offset : adjacent_mount_offsets ) {
+            const tripoint_rel_ms next = current_pt + offset;
 
             if( next == target ) {
                 return true; // found a path, bail out early from BFS
@@ -1530,8 +1546,8 @@ bool vehicle::is_connected( const vehicle_part &to, const vehicle_part &from,
                 continue; // can't connect if it's not a structure
             }
 
-            if( visited.insert( vp_next.mount ).second ) { // .second is false if already in visited
-                queue.push( vp_next.mount ); // not visited, need to explore
+            if( visited.insert( vp_next.mount_pos_3d() ).second ) { // .second is false if already in visited
+                queue.push( vp_next.mount_pos_3d() ); // not visited, need to explore
             }
         }
     }
@@ -1665,7 +1681,12 @@ bool vehicle::is_appliance() const
 
 int vehicle::install_part( map &here, const point_rel_ms &dp, const vpart_id &type )
 {
-    return install_part( here, dp, type, item( type.obj().base_item ) );
+    return install_part( here, tripoint_rel_ms( dp, 0 ), type );
+}
+
+int vehicle::install_part( map &here, const tripoint_rel_ms &dp, const vpart_id &type )
+{
+    return install_part( here, dp, vehicle_part( type, item( type.obj().base_item ) ) );
 }
 
 int vehicle::install_part( map &here, const point_rel_ms &dp, const vpart_id &type, item &&base )
@@ -1680,6 +1701,11 @@ int vehicle::install_part( map &here, const point_rel_ms &dp, const vpart_id &ty
 }
 
 int vehicle::install_part( map &here, const point_rel_ms &dp, vehicle_part &&vp )
+{
+    return install_part( here, tripoint_rel_ms( dp, 0 ), std::move( vp ) );
+}
+
+int vehicle::install_part( map &here, const tripoint_rel_ms &dp, vehicle_part &&vp )
 {
     const vpart_info &vpi = vp.info();
     const ret_val<void> valid_mount = can_mount( dp, vpi );
@@ -1732,9 +1758,13 @@ int vehicle::install_part( map &here, const point_rel_ms &dp, vehicle_part &&vp 
     }
     // refresh will add them back if needed
     remove_fake_parts( here, true );
+    const int height = mount_to_tripoint_abs( dp ).z() - pos_abs().z();
     vehicle_part &vp_installed = parts.emplace_back( std::move( vp ) );
     vp_installed.enabled = enable;
-    vp_installed.mount = dp;
+    vp_installed.mount = dp.xy();
+    vp_installed.mount_z = dp.z();
+    vp_installed.precalc[0].z() = height;
+    vp_installed.precalc[1].z() = height;
     const int vp_installed_index = parts.size() - 1;
     refresh( );
     coeff_air_changed = true;
@@ -2543,7 +2573,7 @@ bool vehicle::find_and_split_vehicles( map &here, std::set<int> exclude )
         };
 
         std::vector<int> veh_parts;
-        push_neighbor( test_part, parts_at_relative( parts[test_part].mount, true ) );
+        push_neighbor( test_part, parts_at_relative( parts[test_part].mount_pos_3d(), true ) );
         while( !search_queue.empty() ) {
             std::pair<int, std::vector<int>> test_set = pop_neighbor();
             test_part = test_set.first;
@@ -2554,8 +2584,8 @@ bool vehicle::find_and_split_vehicles( map &here, std::set<int> exclude )
                 veh_parts.push_back( p );
             }
             checked_parts.insert( test_part );
-            for( const point &offset : four_adjacent_offsets ) {
-                const point_rel_ms dp = parts[test_part].mount + offset;
+            for( const tripoint &offset : adjacent_mount_offsets ) {
+                const tripoint_rel_ms dp = parts[test_part].mount_pos_3d() + offset;
                 std::vector<int> all_neighbor_parts = parts_at_relative( dp, true );
                 int neighbor_struct_part = -1;
                 for( const int p : all_neighbor_parts ) {
@@ -2633,6 +2663,8 @@ bool vehicle::split_vehicles( map &here,
         int split_part0 = split_parts.front();
         tripoint_bub_ms new_v_pos3;
         point_rel_ms mnt_offset;
+        int deck_offset = 0;
+        int height_offset = 0;
 
         // if one part is an appliance it means we're dealing with a power grid
         bool is_appliance = parts[split_part0].info().has_flag( flag_APPLIANCE );
@@ -2653,6 +2685,8 @@ bool vehicle::split_vehicles( map &here,
             }
             new_v_pos3 = bub_part_pos( here, parts[ split_part0 ] );
             mnt_offset = parts[ split_part0 ].mount;
+            deck_offset = parts[split_part0].mount_z;
+            height_offset = parts[split_part0].precalc[0].z();
             new_vehicle = here.add_vehicle( vehicle_prototype_none, new_v_pos3, face.dir() );
             if( new_vehicle == nullptr ) {
                 // the split part was out of the map bounds.
@@ -2717,7 +2751,12 @@ bool vehicle::split_vehicles( map &here,
             }
             // transfer the vehicle_part to the new vehicle
             new_vehicle->parts.emplace_back( vp_mov );
-            new_vehicle->parts.back().mount = new_mount;
+            vehicle_part &moved = new_vehicle->parts.back();
+            moved.mount = new_mount;
+            moved.mount_z -= deck_offset;
+            for( tripoint_rel_ms &offset : moved.precalc ) {
+                offset.z() -= height_offset;
+            }
 
             // remove labels associated with the mov_part
             const auto iter = labels.find( label( cur_mount ) );
@@ -2806,31 +2845,34 @@ item_group::ItemList vehicle_part::pieces_for_broken_part() const
 std::vector<int> vehicle::parts_at_relative( const point_rel_ms &dp, const bool use_cache,
         bool include_fake ) const
 {
+    return parts_at_relative( tripoint_rel_ms( dp, 0 ), use_cache, include_fake );
+}
+
+std::vector<int> vehicle::parts_at_relative( const tripoint_rel_ms &dp, const bool use_cache,
+        bool include_fake ) const
+{
     std::vector<int> res;
     if( !use_cache ) {
         if( include_fake ) {
             for( const vpart_reference &vp : get_all_parts_with_fakes() ) {
-                if( vp.mount_pos() == dp && !vp.part().removed ) {
+                if( vp.part().mount_pos_3d() == dp && !vp.part().removed ) {
                     res.push_back( static_cast<int>( vp.part_index() ) );
                 }
             }
         } else {
             for( const vpart_reference &vp : get_all_parts() ) {
-                if( vp.mount_pos() == dp && !vp.part().removed ) {
+                if( vp.part().mount_pos_3d() == dp && !vp.part().removed ) {
                     res.push_back( static_cast<int>( vp.part_index() ) );
                 }
             }
         }
     } else {
-        const auto &iter = relative_parts.find( dp );
+        const auto &iter = relative_parts.find( dp.xy() );
         if( iter != relative_parts.end() ) {
-            if( include_fake ) {
-                return iter->second;
-            } else {
-                for( const int vp : iter->second ) {
-                    if( !parts.at( vp ).is_fake ) {
-                        res.push_back( vp );
-                    }
+            for( const int idx : iter->second ) {
+                const vehicle_part &vp = parts[idx];
+                if( vp.mount_z == dp.z() && ( include_fake || !vp.is_fake ) ) {
+                    res.push_back( idx );
                 }
             }
         }
@@ -2866,7 +2908,7 @@ int vpart_position::get_movecost() const
 
 std::optional<vpart_reference> vpart_position::part_displayed() const
 {
-    int part_id = vehicle().part_displayed_at( mount_pos(), true );
+    int part_id = vehicle().part_displayed_at( mount_pos_3d(), true );
     if( part_id == -1 ) {
         return std::nullopt;
     }
@@ -2876,7 +2918,7 @@ std::optional<vpart_reference> vpart_position::part_displayed() const
 std::optional<vpart_reference> vpart_position::part_with_tool( map &here,
         const itype_id &tool_type ) const
 {
-    for( const int idx : vehicle().parts_at_relative( mount_pos(), false ) ) {
+    for( const int idx : vehicle().parts_at_relative( mount_pos_3d(), false ) ) {
         const vpart_reference vp( vehicle(), idx );
         if( vp.part().is_broken() ) {
             continue;
@@ -2895,7 +2937,7 @@ std::optional<vpart_reference> vpart_position::part_with_tool( map &here,
 std::optional<vpart_reference> vpart_position::part_with_unreserved_tool( map &here,
         const itype_id &tool_type ) const
 {
-    for( const int idx : vehicle().parts_at_relative( mount_pos(), false ) ) {
+    for( const int idx : vehicle().parts_at_relative( mount_pos_3d(), false ) ) {
         const vpart_reference vp( vehicle(), idx );
         if( vp.part().is_broken() ||
             get_craft_reservations().vehicle_part_reserved(
@@ -2916,7 +2958,7 @@ std::optional<vpart_reference> vpart_position::part_with_unreserved_tool( map &h
 std::vector<vpart_tool_source> vpart_position::get_tools_with_sources( map &here ) const
 {
     std::vector<vpart_tool_source> res;
-    for( const int part_idx : this->vehicle().parts_at_relative( this->mount_pos(), false ) ) {
+    for( const int part_idx : this->vehicle().parts_at_relative( this->mount_pos_3d(), false ) ) {
         const vehicle_part &vp = this->vehicle().part( part_idx );
         if( vp.is_broken() ) {
             continue;
@@ -2931,7 +2973,7 @@ std::vector<vpart_tool_source> vpart_position::get_tools_with_sources( map &here
 std::map<item, int> vpart_position::get_tools( map &here ) const
 {
     std::map<item, int> res;
-    for( const int part_idx : this->vehicle().parts_at_relative( this->mount_pos(), false ) ) {
+    for( const int part_idx : this->vehicle().parts_at_relative( this->mount_pos_3d(), false ) ) {
         const vehicle_part &vp = this->vehicle().part( part_idx );
         if( vp.is_broken() ) {
             continue;
@@ -3048,7 +3090,7 @@ std::vector<std::string> optional_vpart_position::extended_description() const
     ret.emplace_back( string_format( _( "%s (%s)" ), v.name, v.owner->get_name() ) );
     ret.emplace_back( "--" );
 
-    for( int idx : v.parts_at_relative( value().mount_pos(), true ) ) {
+    for( int idx : v.parts_at_relative( value().mount_pos_3d(), true ) ) {
         ret.emplace_back( v.part( idx ).name() );
     }
 
@@ -3066,7 +3108,7 @@ int vehicle::part_with_feature( int part, vpart_bitflags flag, bool unbroken,
     if( vp.info().has_flag( flag ) && !( unbroken && vp.is_broken() ) ) {
         return part;
     }
-    for( const int p : parts_at_relative( vp.mount, /* use_cache = */ true, include_fake ) ) {
+    for( const int p : parts_at_relative( vp.mount_pos_3d(), /* use_cache = */ true, include_fake ) ) {
         const vehicle_part &vp_here = this->part( p );
         if( vp_here.info().has_flag( flag ) && !( unbroken && vp_here.is_broken() ) ) {
             return p;
@@ -3243,7 +3285,7 @@ void vpart_position::set_label( const std::string &text ) const
 
 int vehicle::next_part_to_close( int p, bool outside ) const
 {
-    std::vector<int> parts_here = parts_at_relative( parts[p].mount, true, true );
+    std::vector<int> parts_here = parts_at_relative( parts[p].mount_pos_3d(), true, true );
 
     // We want reverse, since we close the innermost thing first (door), and then the outermost thing (curtains)
     for( std::vector<int>::reverse_iterator part_it = parts_here.rbegin();
@@ -3264,7 +3306,7 @@ int vehicle::next_part_to_open( int p, bool outside ) const
     const bool has_lock = part_has_lock( p );
     // We want forwards, since we open the outermost thing first (curtains), and then the innermost thing (door)
 
-    for( const int elem : parts_at_relative( parts[p].mount, true, true ) ) {
+    for( const int elem : parts_at_relative( parts[p].mount_pos_3d(), true, true ) ) {
         const vehicle_part &vp = part( elem );
         const vpart_info &vpi = vp.info();
         if( vpi.has_flag( VPFLAG_OPENABLE ) && vp.is_available() && vp.open == 0 &&
@@ -3278,7 +3320,7 @@ int vehicle::next_part_to_open( int p, bool outside ) const
 
 bool vehicle::part_has_lock( int p ) const
 {
-    for( const int elem : parts_at_relative( parts[p].mount, true, true ) ) {
+    for( const int elem : parts_at_relative( parts[p].mount_pos_3d(), true, true ) ) {
         const vehicle_part &vp = parts[elem];
         if( vp.info().has_flag( "DOOR_LOCKING" ) && vp.is_available() ) {
             return true;
@@ -3292,7 +3334,7 @@ int vehicle::next_part_to_lock( int p, bool outside ) const
     if( !part_has_lock( p ) ) {
         return -1;
     }
-    std::vector<int> parts_here = parts_at_relative( parts[p].mount, true, true );
+    std::vector<int> parts_here = parts_at_relative( parts[p].mount_pos_3d(), true, true );
     // We want reverse, since we lock the innermost thing first (door), and then the outermost thing
     for( std::vector<int>::reverse_iterator part_it = parts_here.rbegin();
          part_it != parts_here.rend();
@@ -3313,7 +3355,7 @@ int vehicle::next_part_to_unlock( int p, bool outside ) const
     if( !part_has_lock( p ) ) {
         return -1;
     }
-    for( const int elem : parts_at_relative( parts[p].mount, true, true ) ) {
+    for( const int elem : parts_at_relative( parts[p].mount_pos_3d(), true, true ) ) {
         const vehicle_part &vp = part( elem );
         const bool accessible_lock = !outside || vp.has_fault( fault_broken_window );
         if( vp.info().has_flag( "LOCKABLE_DOOR" ) && vp.is_available() && vp.locked && accessible_lock ) {
@@ -3565,6 +3607,12 @@ int vehicle::index_of_part( const vehicle_part *part, bool include_removed ) con
 int vehicle::part_displayed_at( const point_rel_ms &dp, bool include_fake, bool below_roof,
                                 bool roof ) const
 {
+    return part_displayed_at( tripoint_rel_ms( dp, 0 ), include_fake, below_roof, roof );
+}
+
+int vehicle::part_displayed_at( const tripoint_rel_ms &dp, bool include_fake, bool below_roof,
+                                bool roof ) const
+{
     std::vector<int> parts_in_square = parts_at_relative( dp, true, include_fake );
 
     if( parts_in_square.empty() ) {
@@ -3602,7 +3650,7 @@ int vehicle::part_displayed_at( const point_rel_ms &dp, bool include_fake, bool 
 
 int vehicle::roof_at_part( const int part ) const
 {
-    for( const int p : parts_at_relative( parts[part].mount, true ) ) {
+    for( const int p : parts_at_relative( parts[part].mount_pos_3d(), true ) ) {
         const vehicle_part &vp = parts[p];
         if( vp.info().location == vpart_location_on_roof || vp.info().has_flag( VPFLAG_ROOF ) ) {
             return p;
@@ -3642,6 +3690,18 @@ tripoint_bub_ms vehicle::mount_to_tripoint( map *here, const point_rel_ms &mount
     return mount_to_tripoint( here, mount, point_rel_ms::zero );
 }
 
+tripoint_abs_ms vehicle::mount_to_tripoint_abs( const tripoint_rel_ms &mount ) const
+{
+    tripoint_abs_ms position = mount_to_tripoint_abs( mount.xy() );
+    position.z() += mount.z();
+    const auto column = relative_parts.find( mount.xy() );
+    if( column != relative_parts.end() && !column->second.empty() ) {
+        const vehicle_part &part = parts[column->second.front()];
+        position.z() += part.precalc[0].z() - part.mount_z;
+    }
+    return position;
+}
+
 tripoint_abs_ms vehicle::mount_to_tripoint_abs( const point_rel_ms &mount ) const
 {
     return mount_to_tripoint_abs( mount, point_rel_ms::zero );
@@ -3670,15 +3730,15 @@ void vehicle::precalc_mounts( int idir, const units::angle &dir,
         idir = 0;
     }
     tileray tdir( dir );
-    std::unordered_map<point_rel_ms, tripoint_rel_ms> mount_to_precalc;
+    std::unordered_map<tripoint_rel_ms, tripoint_rel_ms> mount_to_precalc;
     for( vehicle_part &p : parts ) {
         if( p.removed ) {
             continue;
         }
-        auto q = mount_to_precalc.find( p.mount );
+        auto q = mount_to_precalc.find( p.mount_pos_3d() );
         if( q == mount_to_precalc.end() ) {
             coord_translate( tdir, pivot, p.mount, p.precalc[idir] );
-            mount_to_precalc.insert( { p.mount, p.precalc[idir]} );
+            mount_to_precalc.insert( { p.mount_pos_3d(), p.precalc[idir]} );
         } else {
             p.precalc[idir] = q->second;
         }
@@ -8036,7 +8096,7 @@ int vehicle::break_off( map &here, vehicle_part &vp, int dmg )
     }
     if( vpi.location == vpart_location_structure ) {
         // For structural parts, remove other parts first
-        std::vector<int> parts_in_square = parts_at_relative( vp.mount, true );
+        std::vector<int> parts_in_square = parts_at_relative( vp.mount_pos_3d(), true );
         for( int index = parts_in_square.size() - 1; index >= 0; index-- ) {
             vehicle_part &vp_here = parts[parts_in_square[index]];
             const vpart_info &vpi_here = vp_here.info();
@@ -8574,6 +8634,11 @@ point_rel_ms vpart_position::mount_pos() const
     return vehicle().part( part_index() ).mount;
 }
 
+tripoint_rel_ms vpart_position::mount_pos_3d() const
+{
+    return vehicle().part( part_index() ).mount_pos_3d();
+}
+
 tripoint_bub_ms vpart_position::pos_bub( const map &here ) const
 {
     return vehicle().bub_part_pos( here, part_index() );
@@ -9072,9 +9137,10 @@ std::set<int> vehicle::advance_precalc_mounts( const point_sm_ms &new_pos,
         } else if( !adjust_pos &&  parts_to_move.find( index ) != parts_to_move.end() ) {
             prt.precalc[0].z() += dp.z();
         }
-        if( here->has_flag( ter_furn_flag::TFLAG_RAMP_UP, src + dp + prt.precalc[0] ) ) {
+        const auto ramp_pos = src + dp + prt.precalc[0] - tripoint( 0, 0, prt.mount_z );
+        if( here->has_flag( ter_furn_flag::TFLAG_RAMP_UP, ramp_pos ) ) {
             prt.precalc[0].z() += 1;
-        } else if( here->has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, src + dp + prt.precalc[0] ) ) {
+        } else if( here->has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, ramp_pos ) ) {
             prt.precalc[0].z() -= 1;
         }
         prt.precalc[0].z() -= ramp_offset;

@@ -63,6 +63,12 @@ std::string vpart_display::get_tileset_id() const
 vpart_display vehicle::get_display_of_tile( const point_rel_ms &dp, bool rotate, bool include_fake,
         bool below_roof, bool roof ) const
 {
+    return get_display_of_tile( tripoint_rel_ms( dp, 0 ), rotate, include_fake, below_roof, roof );
+}
+
+vpart_display vehicle::get_display_of_tile( const tripoint_rel_ms &dp, bool rotate, bool include_fake,
+        bool below_roof, bool roof ) const
+{
     const int part_idx = part_displayed_at( dp, include_fake, below_roof, roof );
     if( part_idx == -1 ) {
         debugmsg( "no display part at mount (%d, %d)", dp.x(), dp.y() );
@@ -102,17 +108,17 @@ vpart_display vehicle::get_display_of_tile( const point_rel_ms &dp, bool rotate,
     }
 
     // curtain color override
-    const int curtains = part_with_feature( dp, VPFLAG_CURTAIN, true );
+    const int curtains = part_with_feature( part_idx, VPFLAG_CURTAIN, true );
     if( curtains >= 0 ) {
         const vehicle_part &vp_curtain = parts[curtains];
-        if( !vp_curtain.open && part_with_feature( dp, VPFLAG_WINDOW, true ) >= 0 ) {
+        if( !vp_curtain.open && part_with_feature( part_idx, VPFLAG_WINDOW, true ) >= 0 ) {
             ret.color = vp_curtain.info().color;
         }
     }
 
     // armor color override
     if( get_option<bool>( "VEHICLE_ARMOR_COLOR" ) ) {
-        const int parm = part_with_feature( dp, VPFLAG_ARMOR, true );
+        const int parm = part_with_feature( part_idx, VPFLAG_ARMOR, true );
         if( parm != -1 ) {
             const vehicle_part &vp_armor = parts[parm];
             ret.color = vp_armor.info().color;
@@ -127,7 +133,7 @@ vpart_display vehicle::get_display_of_tile( const point_rel_ms &dp, bool rotate,
     }
 
     // if cargo has items color is inverted
-    const int cargo_part = part_with_feature( dp, VPFLAG_CARGO, true );
+    const int cargo_part = part_with_feature( part_idx, VPFLAG_CARGO, true );
     if( cargo_part >= 0 && !get_items( part( cargo_part ) ).empty() ) {
         ret.has_cargo = true;
         ret.color = invert_color( ret.color );
@@ -154,7 +160,7 @@ int vehicle::print_part_list( const catacurses::window &win, int y1,
     if( p < 0 || p >= static_cast<int>( parts.size() ) ) {
         return y1;
     }
-    std::vector<int> pl = this->parts_at_relative( parts[p].mount, true, include_fakes );
+    std::vector<int> pl = this->parts_at_relative( parts[p].mount_pos_3d(), true, include_fakes );
     int y = y1;
     for( size_t i = 0; i < pl.size(); i++ ) {
         const vehicle_part &vp = parts[pl[i]];
@@ -253,7 +259,7 @@ void vehicle::print_vparts_descs( const catacurses::window &win, int max_y, int 
         return;
     }
 
-    std::vector<int> pl = this->parts_at_relative( parts[p].mount, true );
+    std::vector<int> pl = this->parts_at_relative( parts[p].mount_pos_3d(), true );
     std::string msg;
 
     int lines = 0;

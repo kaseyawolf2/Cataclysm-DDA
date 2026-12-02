@@ -12121,6 +12121,14 @@ void vehicle_activity_actor::complete_vehicle( player_activity &act, Character &
                 break;
             }
 
+            const auto target = veh.mount_to_tripoint_abs( vp_mount_location_opp );
+            const auto occupied = here.veh_at( target );
+            if( !here.inbounds( target ) || here.impassable_ter_furn( here.get_bub( target ) ) ||
+                ( occupied && &occupied->vehicle() != &veh ) ||
+                !veh.can_mount( vp_mount_location_opp, vpinfo ).success() ) {
+                you.add_msg_if_player( m_info, _( "The part can no longer be installed here." ) );
+                break;
+            }
             // consume items extracting a match for the parts base item
             item base;
             std::vector<item> installed_with;
@@ -12149,7 +12157,8 @@ void vehicle_activity_actor::complete_vehicle( player_activity &act, Character &
             }
 
             you.invalidate_crafting_inventory();
-            const int partnum = veh.install_part( here, d, part_id, std::move( base ), installed_with );
+            const int partnum = veh.install_part( here, vp_mount_location_opp,
+                                 vehicle_part( part_id, std::move( base ), installed_with ) );
             if( partnum < 0 ) {
                 debugmsg( "complete_vehicle install part fails dx=%d dy=%d id=%s",
                           d.x(), d.y(), part_id.c_str() );
@@ -12171,7 +12180,7 @@ void vehicle_activity_actor::complete_vehicle( player_activity &act, Character &
                 orient_part( here, &veh, vpinfo, partnum, q );
             }
 
-            const tripoint_bub_ms vehp = veh.pos_bub( here ) + tripoint_rel_ms( q, 0 );
+            const tripoint_bub_ms vehp = veh.bub_part_pos( here, partnum );
             // TODO: allow boarding for non-players as well.
             Character *const pl = get_creature_tracker().creature_at<Character>( vehp );
             if( vpinfo.has_flag( VPFLAG_BOARDABLE ) && pl ) {

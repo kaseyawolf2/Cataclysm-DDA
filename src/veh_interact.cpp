@@ -170,7 +170,7 @@ void veh_interact::assign_activity( map &here )
     if( sel_cmd == VEHICLE_SHAPE ) {
         if( !parts_here.empty() ) {
             const vpart_reference part_here( *veh, parts_here[0] );
-            const vpart_reference displayed_part( *veh, veh->part_displayed_at( part_here.mount_pos() ) );
+            const vpart_reference displayed_part( *veh, veh->part_displayed_at( part_here.mount_pos_3d() ) );
             player_character.set_moves( 0 );
             player_character.assign_activity( veh_shape( here, *veh ).start( displayed_part.pos_bub( here ) ) );
         }
@@ -205,12 +205,12 @@ void veh_interact::assign_activity( map &here )
         time = 1_seconds;
     }
 
-    const point_rel_ms q = veh->coord_translate( pt ? pt->mount : veh->part( 0 ).mount );
+
     const vehicle_part *vpt = pt ? pt : &veh->part( 0 );
     player_character.set_moves( 0 );
     player_character.assign_activity(
-        vehicle_activity_actor( sel_cmd, time, veh, veh->pos_abs() + q,
-                                tripoint_rel_ms( cursor_vp_mount, 0 ), veh->index_of_part( vpt ), vp->id, refill_target ) );
+        vehicle_activity_actor( sel_cmd, time, veh, veh->abs_part_pos( *vpt ),
+                                tripoint_rel_ms( cursor_vp_mount, -cursor_deck ), veh->index_of_part( vpt ), vp->id, refill_target ) );
 }
 
 void orient_part( map &here, vehicle *veh, const vpart_info &vpinfo, int partnum,
@@ -292,6 +292,8 @@ veh_interact::veh_interact( map &here, vehicle &veh, const point_rel_ms &p )
 {
     main_context.register_directions();
     main_context.register_action( "QUIT" );
+    main_context.register_action( "DECK_UP" );
+    main_context.register_action( "DECK_DOWN" );
     main_context.register_action( "INSTALL" );
     main_context.register_action( "REPAIR" );
     main_context.register_action( "MEND" );
@@ -539,6 +541,12 @@ void veh_interact::do_main_loop( map &here )
             move_cursor( here, vec->xy() );
         } else if( action == "QUIT" ) {
             finish = true;
+        } else if( action == "DECK_UP" || action == "DECK_DOWN" ) {
+            int target = cursor_deck + ( action == "DECK_UP" ? 1 : -1 );
+            if( here.inbounds( veh->mount_to_tripoint_abs( tripoint_rel_ms( -cursor_vp_mount, target ) ) ) ) {
+                cursor_deck = target;
+                move_cursor( here, point_rel_ms::zero );
+            }
         } else if( action == "INSTALL" ) {
             if( veh->handle_potential_theft( player_character ) ) {
                 do_install( here );
@@ -922,7 +930,7 @@ bool veh_interact::update_part_requirements( map &here )
     }
     nmsg += res.second;
 
-    const ret_val<void> can_mount = veh->can_mount( -cursor_vp_mount, *sel_vpart_info );
+    const ret_val<void> can_mount = veh->can_mount( tripoint_rel_ms( -cursor_vp_mount, cursor_deck ), *sel_vpart_info );
     if( !can_mount.success() ) {
         ok = false;
         nmsg += _( "<color_white>Cannot install due to:</color>\n> " ) +
@@ -2179,7 +2187,7 @@ std::pair<bool, std::string> veh_interact::calc_lift_requirements( map &here, co
 int veh_interact::part_at( const point_rel_ms &d )
 {
     const point_rel_ms vd{ -cursor_vp_mount + d.rotate( 1 ) };
-    return veh->part_displayed_at( vd );
+    return veh->part_displayed_at( tripoint_rel_ms( vd, cursor_deck ) );
 }
 
 /**
@@ -2199,8 +2207,7 @@ void veh_interact::move_cursor( map &here, const point_rel_ms &d, int dstart_at 
     // Update the current active component index to the new position.
     cpart = part_at( point_rel_ms::zero );
     const point_rel_ms vd = -cursor_vp_mount;
-    const point_rel_ms q = veh->coord_translate( vd );
-    const tripoint_bub_ms vehp = veh->pos_bub( here ) + q;
+    const tripoint_bub_ms vehp = here.get_bub( veh->mount_to_tripoint_abs( tripoint_rel_ms( vd, cursor_deck ) ) );
     const bool has_critter = get_creature_tracker().creature_at( vehp );
     terrain_here = here.ter( vehp ).obj();
     bool obstruct = here.impassable_ter_furn( vehp );
@@ -2220,7 +2227,7 @@ void veh_interact::move_cursor( map &here, const point_rel_ms &d, int dstart_at 
     need_repair.clear();
     parts_here.clear();
     if( cpart >= 0 ) {
-        parts_here = veh->parts_at_relative( veh->part( cpart ).mount, true );
+        parts_here = veh->parts_at_relative( veh->part( cpart ).mount_pos_3d(), true );
         for( size_t i = 0; i < parts_here.size(); i++ ) {
             vehicle_part &pt = veh->part( parts_here[i] );
 
@@ -2320,7 +2327,10 @@ void veh_interact::display_veh( map &here )
     //Iterate over structural parts so we only hit each square once
     for( const int structural_part_idx : veh->all_parts_at_location( vpart_location_structure ) ) {
         const vehicle_part &vp = veh->part( structural_part_idx );
-        const vpart_display vd = veh->get_display_of_tile( vp.mount, false, false );
+        if( vp.mount_z != cursor_deck ) {
+            continue;
+        }
+        const vpart_display vd = veh->get_display_of_tile( vp.mount_pos_3d(), false, false );
         const point_rel_ms q = ( vp.mount + cursor_vp_mount ).rotate( 3 );
 
         if( q != point_rel_ms::zero ) { // cursor is not on this part
@@ -2333,8 +2343,8 @@ void veh_interact::display_veh( map &here )
     }
 
     const point pt_disp( getmaxx( w_disp ) / 2, getmaxy( w_disp ) / 2 );
-    const tripoint_bub_ms pos_at_cursor = veh->pos_bub( here ) + veh->coord_translate(
-            -cursor_vp_mount );
+    const tripoint_bub_ms pos_at_cursor = here.get_bub( veh->mount_to_tripoint_abs(
+            tripoint_rel_ms( -cursor_vp_mount, cursor_deck ) ) );
     const optional_vpart_position ovp = here.veh_at( pos_at_cursor );
     col_at_cursor = hilite( col_at_cursor );
     if( here.impassable_ter_furn( pos_at_cursor ) || ( ovp && &ovp->vehicle() != veh ) ) {
@@ -2621,7 +2631,7 @@ void veh_interact::display_name()
 
     mvwprintz( w_name, point( 1 + utf8_width( _( "Name: " ) ), 0 ),
                !veh->is_owned_by( get_player_character(), true ) ? c_light_red : c_light_green,
-               string_format( _( "%s (%s)" ), veh->name, veh->get_owner_name() ) );
+               string_format( _( "%1$s (%2$s)   Deck %3$+d" ), veh->name, veh->get_owner_name(), cursor_deck ) );
     wnoutrefresh( w_name );
 }
 

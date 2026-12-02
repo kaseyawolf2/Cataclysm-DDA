@@ -1,34 +1,7 @@
-# Vehicle z-level groundwork
+# Vehicle decks (development branch)
 
-This branch starts work on vehicles with stacked decks. It does not yet support
-building, moving, or saving stacked decks.
+Open the vehicle editor and use **Select deck up** (equal sign) or **Select deck down** (minus sign). Install a frame directly over or under an existing frame, then install other parts on that deck. For passage between two decks, install a deck ladder on both frames at the same horizontal position. A boarded passenger uses the usual ascend and descend commands on the ladder.
 
-## Existing behavior to preserve
+Vehicle saves record a permanent deck in `mount_dz` and the displacement caused by terrain in `z_offset`. Omitting either field means zero. The current and projected part positions used by movement include both offsets.
 
-A vehicle part's `mount` is a two-dimensional coordinate. `mount_z` stores a
-permanent deck offset, defaulting to zero in existing saves. It is not yet used
-for positioning or mounting. The part's `precalc` z value
-is a transient displacement used when a vehicle spans a ramp, and is saved as
-`z_offset`. This is not a permanent deck coordinate. The regression test in
-`tests/vehicle_z_level_test.cpp` checks that old zero-offset saves and positive
-and negative ramp offsets round-trip.
-
-## Implementation direction
-
-1. Use the new permanent vehicle-relative z coordinate, which defaults to zero for
-   existing saves and prototypes, separate from the ramp displacement.
-2. Convert mount-indexed lookups, installation, connectivity and structural
-   splitting to use three-dimensional keys. Parts with the same x and y on
-   different decks must remain distinct.
-3. Update position calculation, rotation and ramp transitions to combine deck
-   position with terrain displacement without flattening either. Preserve
-   existing behavior for single-level vehicles.
-4. Extend map vehicle caches, collisions, passengers, boarding, visibility,
-   interaction and save/load to handle all occupied z-levels. Audit vehicle
-   racks, towing, zones, fakes, damage, lighting and vehicle prototypes.
-5. Add construction and vertical passage between decks only after structural
-   and movement behavior is correct. Add gameplay tests for persistence,
-   rotation, ramps, collisions and riders across multiple decks.
-
-Each step requires compatibility and regression tests; storing another z value
-alone is not sufficient to make stacked vehicles safe or usable.
+The branch is under development. The editor, ramp support, collision, passenger, and save paths need runtime validation. Racks, fake parts, zones, and additional vehicle interactions still have horizontal-only callers.

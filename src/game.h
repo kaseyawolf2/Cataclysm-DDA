@@ -351,6 +351,7 @@ class game
          * If force == true then they are falling.
          * If peeking == true, forbids some exotic movement options
          */
+        bool move_between_vehicle_decks( int dz );
         void vertical_move( int z, bool force, bool peeking = false );
         void start_hauling( const tripoint_bub_ms &pos );
 

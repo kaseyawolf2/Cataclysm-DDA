@@ -9369,6 +9369,44 @@ static std::optional<tripoint_bub_ms> find_empty_spot_nearby( const tripoint_bub
     return std::nullopt;
 }
 
+bool game::move_between_vehicle_decks( int dz )
+{
+    if( !u.in_vehicle || u.controlling_vehicle || ( dz != -1 && dz != 1 ) ) {
+        return false;
+    }
+    map &here = get_map();
+    const tripoint_bub_ms from = u.pos_bub( here );
+    const tripoint_bub_ms dest = from + tripoint( 0, 0, dz );
+    if( !here.inbounds( dest ) ) {
+        return false;
+    }
+    const auto source = here.veh_at( from ).part_with_feature( VPFLAG_BOARDABLE, true );
+    const auto landing = here.veh_at( dest ).part_with_feature( VPFLAG_BOARDABLE, true );
+    if( !source || !landing || &source->vehicle() != &landing->vehicle() ||
+        landing->mount_pos_3d() != source->mount_pos_3d() + tripoint( 0, 0, dz ) ||
+        !source->has_feature( "DECK_LADDER" ) || !landing->has_feature( "DECK_LADDER" ) ) {
+        return false;
+    }
+    if( u.has_flag( json_flag_CANNOT_MOVE ) || u.is_mounted() ||
+        u.grab_point != tripoint_rel_ms::zero || here.impassable( dest ) ||
+        get_creature_tracker().creature_at( dest ) ) {
+        add_msg( m_info, _( "You can't use the deck ladder right now." ) );
+        return true;
+    }
+    if( !u.move_effects( false ) ) {
+        u.set_moves( 0 );
+        return true;
+    }
+    const tripoint_abs_ms old = u.pos_abs();
+    here.unboard_vehicle( from );
+    vertical_shift( dest.z() );
+    here.board_vehicle( here.get_bub( old + tripoint( 0, 0, dz ) ), &u );
+    u.mod_moves( -150 );
+    u.recoil = MAX_RECOIL;
+    cata_event_dispatch::avatar_moves( old, u, here );
+    return true;
+}
+
 void game::vertical_move( int movez, bool force, bool peeking )
 {
     if( u.has_flag( json_flag_CANNOT_MOVE ) ) {

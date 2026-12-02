@@ -11,6 +11,11 @@
     "info": "You can move through this vehicle frame without being slowed down."
   },
   {
+    "id": "DECK_LADDER",
+    "type": "json_flag",
+    "info": "Connects to a deck ladder directly above or below it."
+  },
+  {
     "id": "AISLE_LIGHT",
     "type": "json_flag",
     "info": "A bright light that illuminates several squares inside the vehicle."
