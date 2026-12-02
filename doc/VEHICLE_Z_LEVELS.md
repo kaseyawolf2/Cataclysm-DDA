@@ -30,4 +30,3 @@ and negative ramp offsets round-trip.
 
 Each step requires compatibility and regression tests; storing another z value
 alone is not sufficient to make stacked vehicles safe or usable.
-
