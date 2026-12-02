@@ -37,4 +37,3 @@ TEST_CASE( "vehicle_part_ramp_offset_save_round_trip", "[vehicle][ramp][save]" )
         CHECK( loaded.precalc[1].z() == offset );
     }
 }
-
