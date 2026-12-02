@@ -2179,7 +2179,7 @@ bool vehicle::merge_appliance_into_grid( map *here, vehicle &veh_target )
 void vehicle::separate_from_grid( map *here, const point_rel_ms mount )
 {
     // Disconnect items and power cords
-    unlink_cables( *here, mount, get_player_character(), true, true, true );
+    unlink_cables( *here, tripoint_rel_ms( mount, 0 ), get_player_character(), true, true, true );
     part_removal_cleanup( *here );
     if( part_count() <= 1 ) {
         // No need to split the power grid up.
@@ -6553,7 +6553,7 @@ void vehicle::make_active( item_location &loc )
     }
     // System insures that there is only one part in this vector.
     vehicle_part *cargo_part = cargo_parts.front();
-    active_items.add( target, cargo_part->mount );
+    active_items.add( target, cargo_part->mount_pos_3d() );
 }
 
 std::optional<vehicle_stack::iterator> vehicle::add_charges_where( map &here, vehicle_part &vp,
@@ -6631,7 +6631,7 @@ std::optional<vehicle_stack::iterator> vehicle::add_item( map &here, vehicle_par
     itm_copy.preserve_location( pos_abs() );
 
     const vehicle_stack::iterator new_pos = vp.items.insert( itm_copy );
-    active_items.add( *new_pos, vp.mount );
+    active_items.add( *new_pos, vp.mount_pos_3d() );
     if( itm_copy.is_emissive() ) {
         here.set_lightmap_cache_dirty( bub_part_pos( here, vp ).z() );
     }
@@ -6929,7 +6929,7 @@ void vehicle::refresh_active_item_cache()
         auto it = vs.begin();
         auto end = vs.end();
         for( ; it != end; ++it ) {
-            active_items.add( *it, vp.mount_pos() );
+            active_items.add( *it, vp.mount_pos_3d() );
         }
     }
 }
@@ -7787,7 +7787,7 @@ void vehicle::shed_loose_parts( const trinary shed_cables, map *here, const trip
     }
 }
 
-void vehicle::unlink_cables( map &here, const point_rel_ms &mount, Character &remover,
+void vehicle::unlink_cables( map &here, const tripoint_rel_ms &mount, Character &remover,
                              bool unlink_items, bool unlink_tow_cables, bool unlink_power_cords )
 {
     if( !unlink_items && !unlink_tow_cables && !unlink_power_cords ) {

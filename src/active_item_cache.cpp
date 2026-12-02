@@ -45,6 +45,12 @@ bool active_item_cache::add( item &it, point_sm_ms location, item *parent,
 bool active_item_cache::add( item &it, point_rel_ms location, item *parent,
                              std::vector<item_pocket const *> const &pocket_chain )
 {
+    return add( it, tripoint_rel_ms( location, 0 ), parent, pocket_chain );
+}
+
+bool active_item_cache::add( item &it, tripoint_rel_ms location, item *parent,
+                             std::vector<item_pocket const *> const &pocket_chain )
+{
     std::vector<item_pocket const *> pockets = pocket_chain;
     bool ret = false;
     for( item_pocket *pk : it.get_standard_pockets() ) {
@@ -160,7 +166,7 @@ void active_item_cache::subtract_locations( const point_rel_ms &delta )
 {
     for( std::pair<const int, std::list<item_reference>> &pair : active_items ) {
         for( item_reference &ir : pair.second ) {
-            ir.location -= delta;
+            ir.location -= tripoint_rel_ms( delta, 0 );
         }
     }
 }
@@ -170,7 +176,7 @@ void active_item_cache::rotate_locations( int turns, const point_rel_ms &dim )
     for( std::pair<const int, std::list<item_reference>> &pair : active_items ) {
         for( item_reference &ir : pair.second ) {
             // Should 'rotate' be propaged up to the typed coordinates?
-            ir.location = ir.location.rotate( turns, dim.raw() );
+            ir.location = tripoint_rel_ms( ir.location.xy().rotate( turns, dim.raw() ), ir.location.z() );
         }
     }
 }

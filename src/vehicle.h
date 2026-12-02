@@ -1968,7 +1968,7 @@ class vehicle
         // Handle given part collision with vehicle, monster/NPC/player or terrain obstacle
         // Returns collision, which has type, impulse, part, & target.
         veh_collision part_collision( map &here, int part, const tripoint_abs_ms &p,
-                                      bool just_detect, bool bash_floor );
+                                      bool just_detect, bool bash_floor, bool vertical );
 
         // Probability that the wheel will hit the item.
         static double hit_probability( const item &it, const vehicle_part *vp_wheel );
@@ -2138,7 +2138,7 @@ class vehicle
          * @param unlink_tow_cables If tow cables should be unlinked.
          * @param unlink_power_cords If power grid cables (power_cord) should be unlinked.
          */
-        void unlink_cables( map &here, const point_rel_ms &mount, Character &remover,
+        void unlink_cables( map &here, const tripoint_rel_ms &mount, Character &remover,
                             bool unlink_items = false,
                             bool unlink_tow_cables = false, bool unlink_power_cords = false );
 

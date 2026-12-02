@@ -53,6 +53,21 @@ TEST_CASE( "vehicle_part_deck_and_ramp_offsets_save_round_trip", "[vehicle][ramp
     }
 }
 
+TEST_CASE( "legacy_vehicle_frame_on_a_ramp_loads_on_deck_zero", "[vehicle][deck][ramp][save]" )
+{
+    // Keep the pre-deck record independent of the current writer.
+    const std::string legacy = R"({
+        "id": "frame", "base": { "typeid": "frame" }, "direction": 0,
+        "mount_dx": 2, "mount_dy": -1, "z_offset": 1
+    })";
+    vehicle_part part;
+    part.deserialize( json_loader::from_string( legacy ).get_object() );
+    CHECK( part.info().id == vpart_id( "frame" ) );
+    CHECK( part.mount_pos_3d() == tripoint_rel_ms( 2, -1, 0 ) );
+    CHECK( part.precalc[0].z() == 1 );
+    CHECK( part.precalc[1].z() == 1 );
+}
+
 TEST_CASE( "vehicle_install_stacked_frames", "[vehicle][deck]" )
 {
     const vpart_id frame( "frame" );
@@ -106,6 +121,47 @@ TEST_CASE( "vehicle_decks_move_and_carry_passengers", "[vehicle][deck]" )
     REQUIRE( veh->install_part( here, upper, ladder ) >= 0 );
     here.add_vehicle_to_cache( veh );
 
+    SECTION( "upper and lower cargo process items on their own decks" ) {
+        for( const auto &mount : { lower + point::east, upper + point::east } ) {
+            REQUIRE( veh->install_part( here, mount, frame ) >= 0 );
+            const int trunk = veh->install_part( here, mount, vpart_id( "trunk" ) );
+            REQUIRE( trunk >= 0 );
+            const item food( itype_id( "apple" ) );
+            REQUIRE( veh->add_item( here, veh->part( trunk ), food ) );
+        }
+        const auto active = veh->active_items.get();
+        for( const auto &mount : { lower + point::east, upper + point::east } ) {
+            CHECK( std::count_if( active.begin(), active.end(), [&]( const item_reference &ref ) {
+                return ref.location == mount && ref.item_ref->typeId() == itype_id( "apple" );
+            } ) == 1 );
+        }
+    }
+
+    SECTION( "an upper-deck rack unloads its carried frame at the original height" ) {
+        const int rack = veh->install_part( here, upper, vpart_id( "bike_rack" ) );
+        REQUIRE( rack >= 0 );
+        const auto beside = veh->bub_part_pos( here, rack ) + tripoint::east;
+        vehicle *cart = here.add_vehicle( vproto_id( "none" ), beside, 0_degrees );
+        REQUIRE( cart );
+        cart->name = "cart";
+        REQUIRE( cart->install_part( here, tripoint_rel_ms::zero, frame ) >= 0 );
+        here.rebuild_vehicle_level_caches();
+        const auto candidates = veh->find_vehicles_to_rack( &here, rack );
+        REQUIRE( candidates.size() == 1 );
+        REQUIRE( candidates.front().veh == cart );
+        REQUIRE( veh->merge_rackable_vehicle( &here, cart, candidates.front().racks ) );
+        REQUIRE( here.veh_at( beside ) );
+        CHECK( &here.veh_at( beside )->vehicle() == veh );
+        CHECK( here.veh_at( beside )->mount_pos_3d().z() == 1 );
+        const auto loads = veh->find_vehicles_to_unrack( rack );
+        REQUIRE( loads.size() == 1 );
+        REQUIRE( veh->remove_carried_vehicle( here, loads.front().parts, loads.front().racks ) );
+        const auto unloaded = here.veh_at( beside );
+        REQUIRE( unloaded );
+        CHECK( &unloaded->vehicle() != veh );
+        CHECK( unloaded->mount_pos_3d() == tripoint_rel_ms::zero );
+    }
+
     SECTION( "the construction activity builds a walkable extension on the chosen deck" ) {
         const auto extension = upper + point::east;
         const vpart_id support( "frame_wood_light_handle" );
@@ -154,8 +210,15 @@ TEST_CASE( "vehicle_decks_move_and_carry_passengers", "[vehicle][deck]" )
 
     SECTION( "a wall on the upper level hits the upper frame" ) {
         const auto ahead = tripoint_rel_ms::east;
-        const auto wall = veh->bub_part_pos( here, top ) + ahead;
-        here.ter_set( wall, ter_id( "t_wall" ) );
+        auto wall = veh->bub_part_pos( here, top ) + ahead;
+        SECTION( "level ground" ) {
+            here.ter_set( wall, ter_id( "t_wall" ) );
+        }
+        SECTION( "the ramp raises the deck into the obstacle" ) {
+            here.ter_set( wall + tripoint::below, ter_id( "t_ramp_up_high" ) );
+            wall += tripoint::above;
+            here.ter_set( wall, ter_id( "t_wall" ) );
+        }
         veh->precalc_mounts( 1, veh->face.dir(), point_rel_ms::zero );
         std::vector<veh_collision> colls;
         REQUIRE( veh->collision( here, colls, ahead, true ) );

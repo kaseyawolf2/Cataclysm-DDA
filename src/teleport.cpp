@@ -67,7 +67,8 @@ static bool TestForVehicleTeleportCollision( vehicle &veh, map &here, map *dest,
           ) {
             continue;
         }
-        veh_collision coll = veh.part_collision( *dest, part.part_index(), dp + rel_pos, true, false );
+        veh_collision coll = veh.part_collision( *dest, part.part_index(), dp + rel_pos, true, false,
+                             dp.z() != veh.pos_abs().z() );
         if( coll.type != veh_coll_nothing ) {
             tripoint_abs_ms point = dp + rel_pos;
             add_msg_debug( debugmode::DF_VEHICLE_MOVE, "Issue teleporting to abs_ms %s, hit %s",

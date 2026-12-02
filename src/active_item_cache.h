@@ -16,7 +16,7 @@ class item;
 
 // A struct used to uniquely identify an item within a submap or vehicle.
 struct item_reference {
-    point_rel_ms location;
+    tripoint_rel_ms location;
     safe_reference<item> item_ref;
     // parent invalidating would also invalidate item_ref so it's safe to use a raw pointers here
     item *parent = nullptr;
@@ -66,6 +66,8 @@ class active_item_cache
         bool add( item &it, point_sm_ms location, item *parent = nullptr,
                   std::vector<item_pocket const *> const &pocket_chain = {} );
         bool add( item &it, point_rel_ms location, item *parent = nullptr,
+                  std::vector<item_pocket const *> const &pocket_chain = {} );
+        bool add( item &it, tripoint_rel_ms location, item *parent = nullptr,
                   std::vector<item_pocket const *> const &pocket_chain = {} );
 
         /**

@@ -12388,7 +12388,7 @@ void vehicle_activity_actor::complete_vehicle( player_activity &act, Character &
             const tripoint_rel_ms part_mount = vp->mount_pos_3d();
             const tripoint_bub_ms part_pos = veh.bub_part_pos( here, *vp );
 
-            veh.unlink_cables( here, part_mount.xy(), you,
+            veh.unlink_cables( here, part_mount, you,
                                false, /* unneeded as items will be unlinked if the connected part is removed */
                                appliance_removal || vpi.location == vpart_location_structure,
                                appliance_removal || vpi.has_flag( VPFLAG_CABLE_PORTS ) || vpi.has_flag( VPFLAG_BATTERY ) );

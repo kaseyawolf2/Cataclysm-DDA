@@ -1158,7 +1158,7 @@ void map::process_items_in_submap( submap &current_submap, const tripoint_rel_sm
             continue;
         }
 
-        const tripoint_bub_ms map_location = tripoint_bub_ms( grid_offset + active_item_ref.location,
+        const tripoint_bub_ms map_location = tripoint_bub_ms( grid_offset + active_item_ref.location.xy(),
                                              gridp.z() );
         const furn_t &furn = this->furn( map_location ).obj();
 
@@ -1256,7 +1256,7 @@ void map::process_items_in_vehicle( vehicle &cur_veh, submap &current_submap )
         }
         const auto it = std::find_if( begin( cargo_parts ),
         end( cargo_parts ), [&]( const vpart_reference & part ) {
-            return active_item_ref.location == part.mount_pos();
+            return active_item_ref.location == part.mount_pos_3d();
         } );
 
         if( it == end( cargo_parts ) ) {
@@ -1848,7 +1848,7 @@ std::list<item_location> map::get_active_items_in_radius( const tripoint_bub_ms 
         std::vector<item_reference> items = type == special_item_type::none ? sm->active_items.get() :
                                             sm->active_items.get_special( type );
         for( const item_reference &elem : items ) {
-            const tripoint_bub_ms pos( sm_offset + elem.location, submap_loc.z() );
+            const tripoint_bub_ms pos( sm_offset + elem.location.xy(), submap_loc.z() );
 
             if( rl_dist( pos, center ) > radius ) {
                 continue;

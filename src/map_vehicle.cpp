@@ -1271,7 +1271,9 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
         veh.stop( *this );
         return true;
     }
+    std::set<int> changed_levels;
     for( const vpart_reference &vp : veh.get_all_parts_with_fakes() ) {
+        changed_levels.insert( src.z() + vp.part().precalc[0].z() );
         const auto next = vp.part().displaced_mount( *this, src, dp, ramp_offset, adjust_pos,
                           !parts_to_move.empty(), parts_to_move.count( vp.part_index() ) != 0 );
         if( !inbounds_z( dst.z() + next.z() ) ) {
@@ -1424,8 +1426,11 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
     veh.zones_dirty = true; // invalidate zone positions
 
     for( int vsmz : smzs ) {
-        if( inbounds_z( dst.z() + vsmz ) ) {
-            on_vehicle_moved( dst.z() + vsmz );
+        changed_levels.insert( dst.z() + vsmz );
+    }
+    for( int z : changed_levels ) {
+        if( inbounds_z( z ) ) {
+            on_vehicle_moved( z );
         }
     }
     return true;
