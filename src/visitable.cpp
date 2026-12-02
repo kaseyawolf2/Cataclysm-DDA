@@ -755,7 +755,7 @@ VisitResponse vehicle_cursor::visit_items(
     const std::function<VisitResponse( const item_location & )> &func ) const
 {
     const vehicle_part &vp = veh.part( part );
-    const int idx = veh.part_with_feature( vp.mount, "CARGO", true );
+    const int idx = veh.part_with_feature( vp.mount_pos_3d(), "CARGO", true );
     if( idx >= 0 ) {
         for( item &e : veh.get_items( veh.part( idx ) ) ) {
             if( visit_internal( func, item_location( vehicle_cursor( veh, idx ),
@@ -1016,7 +1016,7 @@ std::list<item> vehicle_cursor::remove_items_with( const
         return res;
     }
     const vehicle_part &vp = veh.part( part );
-    const int idx = veh.part_with_feature( vp.mount, "CARGO", false );
+    const int idx = veh.part_with_feature( vp.mount_pos_3d(), "CARGO", false );
     if( idx < 0 ) {
         return res;
     }

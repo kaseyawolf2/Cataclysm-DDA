@@ -116,6 +116,9 @@ void map::add_vehicle_to_cache( vehicle *veh )
             continue;
         }
         const tripoint_bub_ms p = veh->bub_part_pos( *this, vpr.part() );
+        if( !inbounds_z( p.z() ) ) {
+            continue;
+        }
         level_cache &ch = get_cache( p.z() );
         ch.set_veh_cached_parts( p, *veh, static_cast<int>( vpr.part_index() ) );
         if( inbounds( p ) ) {
@@ -132,6 +135,9 @@ void map::clear_vehicle_point_from_cache( vehicle *veh, const tripoint_bub_ms &p
         return;
     }
 
+    if( !inbounds_z( pt.z() ) ) {
+        return;
+    }
     level_cache *ch = get_cache_lazy( pt.z() );
     if( ch ) {
         if( inbounds( pt ) ) {
@@ -1261,6 +1267,19 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
         return false;
     }
 
+    if( !inbounds( dst ) ) {
+        veh.stop( *this );
+        return true;
+    }
+    for( const vpart_reference &vp : veh.get_all_parts_with_fakes() ) {
+        const auto next = vp.part().displaced_mount( *this, src, dp, ramp_offset, adjust_pos,
+                          !parts_to_move.empty(), parts_to_move.count( vp.part_index() ) != 0 );
+        if( !inbounds_z( dst.z() + next.z() ) ) {
+            veh.stop( *this );
+            return true;
+        }
+    }
+
     point_sm_ms src_offset;
     point_sm_ms dst_offset;
     submap *src_submap = get_submap_at( src, src_offset );
@@ -1292,16 +1311,6 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
     if( !found ) {
         add_msg_debug( debugmode::DF_MAP, "displace_vehicle [%s] failed", veh.name );
         return false;
-    }
-
-    // move the vehicle
-    // don't let it go off grid
-    if( !inbounds( dst ) ) {
-        veh.stop( *this );
-        // Silent debug
-        dbg( D_ERROR ) << "map:displace_vehicle: Stopping vehicle, displaced dp=("
-                       << dp.x() << ", " << dp.y() << ", " << dp.z() << ")";
-        return true;
     }
 
     memory_clear_vehicle_points( veh );
@@ -1348,21 +1357,9 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
             }
             const vehicle_part &veh_part = veh.part( prt );
 
-            // ramps make everything super tricky
-            int psg_offset_z = -ramp_offset;
-            tripoint_rel_ms next_pos; // defaults to 0,0,0
-            if( parts_to_move.empty() ) {
-                next_pos = veh_part.precalc[1];
-            }
-            const auto ramp_pos = src + dp + next_pos - tripoint( 0, 0, veh_part.mount_z );
-            if( has_flag( ter_furn_flag::TFLAG_RAMP_UP, ramp_pos ) ) {
-                psg_offset_z += 1;
-            } else if( has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, ramp_pos ) ) {
-                psg_offset_z -= 1;
-            }
-
-            // Place passenger on the new part location
-            tripoint_bub_ms psgp( dst + next_pos + tripoint( 0, 0, psg_offset_z ) );
+            const auto next = veh_part.displaced_mount( *this, src, dp, ramp_offset, adjust_pos,
+                              !parts_to_move.empty(), true );
+            const tripoint_bub_ms psgp = dst + next;
             // someone is in the way so try again
             if( creatures.creature_at( psgp ) ) {
                 complete = false;
@@ -1427,7 +1424,9 @@ bool map::displace_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const bool 
     veh.zones_dirty = true; // invalidate zone positions
 
     for( int vsmz : smzs ) {
-        on_vehicle_moved( dst.z() + vsmz );
+        if( inbounds_z( dst.z() + vsmz ) ) {
+            on_vehicle_moved( dst.z() + vsmz );
+        }
     }
     return true;
 }
@@ -1497,7 +1496,7 @@ void map::do_vehicle_caching( int z )
     for( vehicle *v : ch->vehicle_list ) {
         for( const vpart_reference &vp : v->get_all_parts_with_fakes() ) {
             const tripoint_bub_ms part_pos = v->bub_part_pos( *this, vp.part() );
-            if( !inbounds( part_pos.xy() ) ) {
+            if( !inbounds( part_pos ) ) {
                 continue;
             }
             // positions on this map, which needn't be the reality bubble

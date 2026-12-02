@@ -473,6 +473,11 @@ struct vehicle_part {
         /** mount translated to face.dir [0] and turn_dir [1] */
         std::array<tripoint_rel_ms, 2> precalc = { { tripoint_rel_ms( -1, -1, 0 ), tripoint_rel_ms( -1, -1, 0 ) } };
 
+        /** Mount relative to the arriving vehicle origin, including terrain displacement. */
+        tripoint_rel_ms displaced_mount( map &here, const tripoint_bub_ms &src,
+                                        const tripoint_rel_ms &dp, int ramp_offset,
+                                        bool adjust_pos, bool partial, bool moves ) const;
+
         /** temporarily held projected position */
         tripoint_abs_ms next_pos = tripoint_abs_ms( -1, -1, 0 ); // NOLINT(cata-serialize)
 
@@ -1313,6 +1318,8 @@ class vehicle
         */
         int part_with_feature( const point_rel_ms &pt, const std::string &f, bool unbroken,
                                bool include_fake = false ) const;
+        int part_with_feature( const tripoint_rel_ms &pt, const std::string &f, bool unbroken,
+                               bool include_fake = false ) const;
         /**
         *  Returns part index at mount point \p pt which has given \p f flag
         *  @note uses relative_parts cache
@@ -1344,6 +1351,7 @@ class vehicle
         *  @returns part index or -1
         */
         int avail_part_with_feature( const point_rel_ms &pt, const std::string &f ) const;
+        int avail_part_with_feature( const tripoint_rel_ms &pt, const std::string &f ) const;
         /**
         *  Returns \p p or part index at mount point \p pt which has given \p f flag
         *  and is_available(), or -1 if no such part or it's not is_available()
@@ -2384,6 +2392,7 @@ class vehicle
         // Absolute location when cache was last refreshed.
         mutable tripoint_abs_ms occupied_cache_pos = tripoint_abs_ms::invalid; // NOLINT(cata-serialize)
         // Vehicle facing when cache was last refreshed.
+        mutable bool occupied_cache_no_fake = false; // NOLINT(cata-serialize)
         mutable units::angle occupied_cache_direction = 0_degrees; // NOLINT(cata-serialize)
         // Cached points occupied by the vehicle
         mutable std::set<tripoint_abs_ms> occupied_points; // NOLINT(cata-serialize)
@@ -2393,9 +2402,9 @@ class vehicle
         // Used in savegame.cpp to only save real parts to json
         std::vector<std::reference_wrapper<const vehicle_part>> real_parts() const;
         // Map of edge parts and their adjacency information
-        std::map<point_rel_ms, vpart_edge_info> edges; // NOLINT(cata-serialize)
+        std::map<tripoint_rel_ms, vpart_edge_info> edges; // NOLINT(cata-serialize)
         // For a given mount point, returns its adjacency info
-        vpart_edge_info get_edge_info( const point_rel_ms &mount ) const;
+        vpart_edge_info get_edge_info( const tripoint_rel_ms &mount ) const;
 
         // Removes fake parts from the parts vector
         void remove_fake_parts( map &here, bool cleanup = true );

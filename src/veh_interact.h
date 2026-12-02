@@ -89,7 +89,7 @@ class veh_interact
         using part_selector = std::function<bool( const map &here, const vehicle_part &pt )>;
 
     public:
-        static void run( map &here,  vehicle &veh, const point_rel_ms &p );
+        static void run( map &here, vehicle &veh, const tripoint_rel_ms &cursor );
 
         /** Prompt for a part matching the selector function */
         static std::optional<vpart_reference> select_part( map &here, const vehicle &veh,
@@ -97,7 +97,7 @@ class veh_interact
                 const std::string &title = std::string() );
 
     private:
-        explicit veh_interact( map &here, vehicle &veh, const point_rel_ms &p = point_rel_ms::zero );
+        explicit veh_interact( map &here, vehicle &veh, const tripoint_rel_ms &cursor = tripoint_rel_ms::zero );
         ~veh_interact();
 
         // vehicle part mount position, only set during constructor

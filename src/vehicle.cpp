@@ -297,7 +297,7 @@ bool vehicle::player_in_control( const map &here, const Character &p ) const
     const optional_vpart_position vp = here.veh_at( p.pos_bub() );
     if( vp && &vp->vehicle() == this &&
         p.controlling_vehicle &&
-        ( ( part_with_feature( vp->mount_pos(), "CONTROL_ANIMAL", true ) >= 0 &&
+        ( ( part_with_feature( vp->mount_pos_3d(), "CONTROL_ANIMAL", true ) >= 0 &&
             has_engine_type( fuel_type_animal, false ) && get_harnessed_animal( here ) ) ||
           ( part_with_feature( vp->part_index(), VPFLAG_CONTROLS, false ) >= 0 ) )
       ) {
@@ -921,7 +921,7 @@ void vehicle::damage_all_parts( float hp_percent_loss_min, float hp_percent_loss
             continue;
         }
 
-        std::vector<int> parts_in_square = parts_at_relative( part.mount, true );
+        std::vector<int> parts_in_square = parts_at_relative( part.mount_pos_3d(), true );
         int structures_found = 0;
         for( const int square_part_index : parts_in_square ) {
             const vpart_info &vpi = parts[square_part_index].info();
@@ -970,7 +970,7 @@ void vehicle::smash( map &m, float hp_percent_loss_min, float hp_percent_loss_ma
         if( !m.inbounds( bub_part_pos( m, part ) ) ) {
             continue;
         }
-        std::vector<int> parts_here = parts_at_relative( part.mount, true );
+        std::vector<int> parts_here = parts_at_relative( part.mount_pos_3d(), true );
         for( int other_i = static_cast<int>( parts_here.size() ) - 1; other_i >= 0; other_i-- ) {
             int other_p = parts_here[other_i];
             if( p == other_p ) {
@@ -1287,6 +1287,10 @@ ret_val<void> vehicle::can_mount( const point_rel_ms &dp, const vpart_info &vpi 
 
 ret_val<void> vehicle::can_mount( const tripoint_rel_ms &dp, const vpart_info &vpi ) const
 {
+    if( dp.z() < -OVERMAP_DEPTH - OVERMAP_HEIGHT || dp.z() > OVERMAP_HEIGHT + OVERMAP_DEPTH ||
+        ( dp.z() != 0 && !get_map().inbounds_z( mount_to_tripoint_abs( dp ).z() ) ) ) {
+        return ret_val<void>::make_failure( _( "That deck is outside the world." ) );
+    }
     const std::vector<int> parts_in_square = parts_at_relative( dp,
             /* use_cache = */ false, /* include_fake = */ false );
 
@@ -1866,7 +1870,7 @@ std::vector<vehicle::unrackable_vehicle> vehicle::find_vehicles_to_unrack( int r
                 continue;
             }
             for( const point &offset : four_cardinal_directions ) {
-                const std::vector<int> near_parts = parts_at_relative( vp_rack.mount + offset, false );
+                const std::vector<int> near_parts = parts_at_relative( vp_rack.mount_pos_3d() + offset, false );
                 if( near_parts.empty() ) {
                     continue;
                 }
@@ -1975,6 +1979,7 @@ bool vehicle::merge_rackable_vehicle( map *here, vehicle *carry_veh,
             for( const point &offset : four_cardinal_directions ) {
                 carry_mount = parts[ rack_part ].mount + offset;
                 tripoint_abs_ms possible_pos = mount_to_tripoint_abs( carry_mount );
+                possible_pos.z() = abs_part_pos( rack_part ).z();
                 if( possible_pos == carry_pos ) {
                     break;
                 }
@@ -1988,7 +1993,8 @@ bool vehicle::merge_rackable_vehicle( map *here, vehicle *carry_veh,
             if( carry_part_next_to_this_rack ) {
                 mapping carry_map;
                 point_rel_ms old_mount = carry_veh->parts[ carry_part ].mount;
-                carry_map.carry_parts_here = carry_veh->parts_at_relative( old_mount, true );
+                carry_map.carry_parts_here = carry_veh->parts_at_relative(
+                                                carry_veh->parts[carry_part].mount_pos_3d(), true );
                 carry_map.rack_part = rack_part;
                 carry_map.carry_mount = carry_mount;
                 carry_map.old_mount = old_mount;
@@ -2014,8 +2020,12 @@ bool vehicle::merge_rackable_vehicle( map *here, vehicle *carry_veh,
                 parts.push_back( carry_veh->parts[ carry_part ] );
                 vehicle_part &carried_part = parts.back();
                 carried_part.mount = carry_map.carry_mount;
+                carried_part.mount_z = parts[carry_map.rack_part].mount_z;
+                for( tripoint_rel_ms &offset : carried_part.precalc ) {
+                    offset.z() = carry_veh->abs_part_pos( carry_part ).z() - pos_abs().z();
+                }
                 carried_part.carried_stack.push( {
-                    tripoint_rel_ms( carry_map.old_mount.x(), carry_map.old_mount.y(), 0 ),
+                    carry_veh->parts[carry_part].mount_pos_3d(),
                     relative_dir,
                     carry_veh->name
                 } );
@@ -2275,7 +2285,7 @@ bool vehicle::remove_part( vehicle_part &vp, RemovePartHandler &handler )
     // Returns true if removal occurs
     const auto remove_dependent_part = [&](
     const std::string & parent_flag, const std::string & child_flag ) {
-        const int dep = part_with_feature( vp.mount, child_flag, false );
+        const int dep = part_with_feature( vp.mount_pos_3d(), child_flag, false );
         if( magic || ( dep < 0 ) || !vpi.has_flag( parent_flag ) ) {
             return false;
         }
@@ -2479,7 +2489,7 @@ bool vehicle::remove_carried_vehicle( map &here, const std::vector<int> &carried
                      pt.name(),  new_vehicle->name );
 
             // check if any other parts at the same location have a valid carry name so we can still have a valid mount location.
-            for( const int &local_part : parts_at_relative( pt.mount, true ) ) {
+            for( const int &local_part : parts_at_relative( pt.mount_pos_3d(), true ) ) {
                 if( !parts[local_part].carried_stack.empty() ) {
                     mount = parts[local_part].carried_stack.top().mount;
                     break;
@@ -2545,7 +2555,7 @@ bool vehicle::find_and_split_vehicles( map &here, std::set<int> exclude )
 
     std::vector<std::vector <int>> all_vehicles;
 
-    for( size_t cnt = 0; cnt < 4; cnt++ ) {
+    for( size_t cnt = 0; cnt < valid_parts.size(); ++cnt ) {
         int test_part = -1;
         for( const int &p : valid_parts ) {
             if( parts[p].removed ) {
@@ -2753,9 +2763,16 @@ bool vehicle::split_vehicles( map &here,
             new_vehicle->parts.emplace_back( vp_mov );
             vehicle_part &moved = new_vehicle->parts.back();
             moved.mount = new_mount;
-            moved.mount_z -= deck_offset;
-            for( tripoint_rel_ms &offset : moved.precalc ) {
-                offset.z() -= height_offset;
+            if( !split_mounts.empty() && !vp_mov.carried_stack.empty() ) {
+                moved.mount_z = vp_mov.carried_stack.top().mount.z();
+                for( tripoint_rel_ms &offset : moved.precalc ) {
+                    offset.z() = abs_part_pos( vp_mov ).z() - new_vehicle->pos_abs().z();
+                }
+            } else {
+                moved.mount_z -= deck_offset;
+                for( tripoint_rel_ms &offset : moved.precalc ) {
+                    offset.z() -= height_offset;
+                }
             }
 
             // remove labels associated with the mov_part
@@ -2993,7 +3010,7 @@ std::optional<vpart_reference> vpart_position::cargo() const
 std::optional<vpart_reference> vpart_position::part_with_feature( const std::string &f,
         bool unbroken, bool include_fake ) const
 {
-    const int i = vehicle().part_with_feature( mount_pos(), f, unbroken, include_fake );
+    const int i = vehicle().part_with_feature( mount_pos_3d(), f, unbroken, include_fake );
     if( i < 0 ) {
         return std::nullopt;
     }
@@ -3013,7 +3030,7 @@ std::optional<vpart_reference> vpart_position::part_with_feature( const vpart_bi
 std::optional<vpart_reference> vpart_position::avail_part_with_feature(
     const std::string &f ) const
 {
-    const int i = vehicle().avail_part_with_feature( mount_pos(), f );
+    const int i = vehicle().avail_part_with_feature( mount_pos_3d(), f );
     return i >= 0 ? vpart_reference( vehicle(), i ) : std::optional<vpart_reference>();
 }
 
@@ -3132,6 +3149,12 @@ int vehicle::part_with_feature( const point_rel_ms &pt, vpart_bitflags f, bool u
 int vehicle::part_with_feature( const point_rel_ms &pt, const std::string &flag, bool unbroken,
                                 bool include_fake ) const
 {
+    return part_with_feature( tripoint_rel_ms( pt, 0 ), flag, unbroken, include_fake );
+}
+
+int vehicle::part_with_feature( const tripoint_rel_ms &pt, const std::string &flag, bool unbroken,
+                                bool include_fake ) const
+{
     for( const int p : parts_at_relative( pt, /* use_cache = */ false, include_fake ) ) {
         const vehicle_part &vp_here = this->part( p );
         if( vp_here.info().has_flag( flag ) && !( unbroken && vp_here.is_broken() ) ) {
@@ -3151,6 +3174,11 @@ int vehicle::avail_part_with_feature( int part, vpart_bitflags flag ) const
 }
 
 int vehicle::avail_part_with_feature( const point_rel_ms &pt, const std::string &flag ) const
+{
+    return avail_part_with_feature( tripoint_rel_ms( pt, 0 ), flag );
+}
+
+int vehicle::avail_part_with_feature( const tripoint_rel_ms &pt, const std::string &flag ) const
 {
     const int part_a = part_with_feature( pt, flag, true );
     if( ( part_a >= 0 ) && this->part( part_a ).is_available() ) {
@@ -3500,7 +3528,7 @@ std::vector<std::vector<int>> vehicle::find_lines_of_parts(
     for( const vpart_reference &vpr : possible_parts ) {
         const vehicle_part &vp_other = vpr.part();
         const vpart_info &vpi_other = vp_other.info();
-        if( ( vp_other.is_broken() && only_healthy ) ||
+        if( vp_other.mount_z != vp.mount_z || ( vp_other.is_broken() && only_healthy ) ||
             !vpi_other.has_flag( "MULTISQUARE" ) ||
             vpi_other.id != part_id )  {
             continue;
@@ -4711,7 +4739,7 @@ double vehicle::coeff_air_drag() const
             continue;
         }
         int col = parts[ p ].mount.y() - mount_min.y();
-        std::vector<int> parts_at = parts_at_relative( parts[ p ].mount, true );
+        std::vector<int> parts_at = parts_at_relative( parts[ p ].mount_pos_3d(), true );
         d_check_min( drag[ col ].pro, parts[ p ], d_protrusion( parts_at ) );
         for( int pa_index : parts_at ) {
             const vehicle_part &pa = parts[ pa_index ];
@@ -7118,14 +7146,14 @@ void vehicle::refresh( const bool remove_fakes )
         rail_wheel_bounding_box.p2 = point_rel_ms::zero;
     }
 
-    const auto need_fake_part = [&]( const point_rel_ms & real_mount, const std::string & flag ) {
+    const auto need_fake_part = [&]( const tripoint_rel_ms & real_mount, const std::string & flag ) {
         int real = part_with_feature( real_mount, flag, false );
         if( real >= 0 && real < part_count() ) {
             return real;
         }
         return -1;
     };
-    const auto add_fake_part = [&]( const point_rel_ms & real_mount, const std::string & flag ) {
+    const auto add_fake_part = [&]( const tripoint_rel_ms & real_mount, const std::string & flag ) {
         // to be eligible for a fake copy, you have to be an obstacle or protrusion
         const int real_index = need_fake_part( real_mount, flag );
         if( real_index < 0 ) {
@@ -7150,7 +7178,7 @@ void vehicle::refresh( const bool remove_fakes )
             part_fake.mount += edge_info.is_left_edge() ? point::north : point::south;
             if( part_real.info().has_flag( "PROTRUSION" ) ) {
                 for( const int vp : relative_parts.at( part_real.mount ) ) {
-                    if( parts.at( vp ).is_fake ) {
+                    if( parts.at( vp ).is_fake && parts.at( vp ).mount_z == part_real.mount_z ) {
                         part_fake.fake_protrusion_on = vp;
                         break;
                     }
@@ -7168,25 +7196,34 @@ void vehicle::refresh( const bool remove_fakes )
     // guarantee that the fake parts were removed before being added
     if( remove_fakes && !has_tag( "wreckage" ) && !is_appliance() ) {
         // Calling add_fake_part can change that container, so iterate over a copy instead.
-        const decltype( relative_parts ) copy_of_relative_parts = relative_parts;
+        std::vector<tripoint_rel_ms> real_mounts;
+        for( const auto &column : relative_parts ) {
+            std::set<int> decks;
+            for( const int index : column.second ) {
+                const vehicle_part &part = parts[index];
+                if( !part.is_fake && decks.insert( part.mount_z ).second ) {
+                    real_mounts.push_back( part.mount_pos_3d() );
+                }
+            }
+        }
         // add all the obstacles first
-        for( const std::pair <const point_rel_ms, std::vector<int>> &rp : copy_of_relative_parts ) {
-            add_fake_part( rp.first, "OBSTACLE" );
+        for( const tripoint_rel_ms &mount : real_mounts ) {
+            add_fake_part( mount, "OBSTACLE" );
         }
         // then add protrusions that hanging on top of fake obstacles.
 
         std::vector<int> current_fakes = fake_parts; // copy, not a reference
         for( const int fake_index : current_fakes ) {
-            add_fake_part( parts.at( fake_index ).mount, "PROTRUSION" );
+            add_fake_part( parts.at( fake_index ).mount_pos_3d(), "PROTRUSION" );
         }
 
         // add fake camera parts so vision isn't blocked by fake parts
-        for( const std::pair <const point_rel_ms, std::vector<int>> &rp : copy_of_relative_parts ) {
-            add_fake_part( rp.first, "CAMERA" );
+        for( const tripoint_rel_ms &mount : real_mounts ) {
+            add_fake_part( mount, "CAMERA" );
         }
         // add fake curtains so vision is correctly blocked
-        for( const std::pair <const point_rel_ms, std::vector<int>> &rp : copy_of_relative_parts ) {
-            add_fake_part( rp.first, "CURTAIN" );
+        for( const tripoint_rel_ms &mount : real_mounts ) {
+            add_fake_part( mount, "CURTAIN" );
         }
     } else {
         // Always repopulate fake parts in relative_parts cache since we cleared it.
@@ -7212,41 +7249,19 @@ void vehicle::refresh( const bool remove_fakes )
     refresh_active_item_cache();
 }
 
-vpart_edge_info vehicle::get_edge_info( const point_rel_ms &mount ) const
+vpart_edge_info vehicle::get_edge_info( const tripoint_rel_ms &mount ) const
 {
-    point_rel_ms forward = mount + point::east;
-    point_rel_ms aft = mount + point::west;
-    point_rel_ms left = mount + point::north;
-    point_rel_ms right = mount + point::south;
-    int f_index = -1;
-    int a_index = -1;
-    int l_index = -1;
-    int r_index = -1;
-    bool left_side = false;
-    bool right_side = false;
-    if( relative_parts.find( forward ) != relative_parts.end() &&
-        !parts.at( relative_parts.at( forward ).front() ).is_fake ) {
-        f_index = relative_parts.at( forward ).front();
-    }
-    if( relative_parts.find( aft ) != relative_parts.end() &&
-        !parts.at( relative_parts.at( aft ).front() ).is_fake ) {
-        a_index = relative_parts.at( aft ).front();
-    }
-    if( relative_parts.find( left ) != relative_parts.end() &&
-        !parts.at( relative_parts.at( left ).front() ).is_fake ) {
-        l_index = relative_parts.at( left ).front();
-        if( parts.at( relative_parts.at( left ).front() ).info().has_flag( "PROTRUSION" ) ) {
-            left_side = true;
-        }
-    }
-    if( relative_parts.find( right ) != relative_parts.end() &&
-        !parts.at( relative_parts.at( right ).front() ).is_fake ) {
-        r_index = relative_parts.at( right ).front();
-        if( parts.at( relative_parts.at( right ).front() ).info().has_flag( "PROTRUSION" ) ) {
-            right_side = true;
-        }
-    }
-    return vpart_edge_info( f_index, a_index, l_index, r_index, left_side, right_side );
+    const auto neighbor = [&]( const point &offset ) {
+        const auto adjacent = parts_at_relative( mount + offset, true );
+        return adjacent.empty() ? -1 : adjacent.front();
+    };
+    const int forward = neighbor( point::east );
+    const int aft = neighbor( point::west );
+    const int left = neighbor( point::north );
+    const int right = neighbor( point::south );
+    return vpart_edge_info( forward, aft, left, right,
+                            left >= 0 && parts[left].info().has_flag( "PROTRUSION" ),
+                            right >= 0 && parts[right].info().has_flag( "PROTRUSION" ) );
 }
 
 void vehicle::remove_fake_parts( map &here, const bool cleanup )
@@ -7362,7 +7377,7 @@ void vehicle::refresh_pivot( map &here ) const
             // broken wheels don't roll on either axis
             weight_i = contact_area * 2.0;
             weight_p = contact_area * 2.0;
-        } else if( part_with_feature( wheel.mount, "STEERABLE", true ) != -1 ) {
+        } else if( part_with_feature( wheel.mount_pos_3d(), "STEERABLE", true ) != -1 ) {
             // Unbroken steerable wheels can handle motion on both axes
             // (but roll a little more easily inline)
             weight_i = contact_area * 0.1;
@@ -7843,7 +7858,7 @@ void vehicle::refresh_insides()
         }
         /* If there's no roof, or there is a roof but it's broken, it's outside.
          * (Use short-circuiting || so broken frames don't screw this up) */
-        if( ( part_with_feature( vp.mount, "ROOF", true ) < 0 ) || !vp.is_available() ) {
+        if( ( part_with_feature( vp.mount_pos_3d(), "ROOF", true ) < 0 ) || !vp.is_available() ) {
             vp.inside = false;
             continue;
         }
@@ -7851,7 +7866,7 @@ void vehicle::refresh_insides()
         vp.inside = true; // inside if not otherwise
         for( const point &offset : four_adjacent_offsets ) { // let's check four neighbor parts
             bool cover = false; // if we aren't covered from sides, the roof at p won't save us
-            for( const int near_idx : parts_at_relative( vp.mount + offset, true ) ) {
+            for( const int near_idx : parts_at_relative( vp.mount_pos_3d() + offset, true ) ) {
                 const vehicle_part &vp_near = part( near_idx );
                 const vpart_info &vpi_near = vp_near.info();
                 if( !vp_near.is_available() ) {
@@ -7902,7 +7917,7 @@ int vehicle::damage( map &here, int p, int dmg, const damage_type_id &type, bool
 
     p = get_non_fake_part( p );
     const vehicle_part &vp_initial = part( p );
-    const std::vector<int> parts_here = parts_at_relative( vp_initial.mount, true );
+    const std::vector<int> parts_here = parts_at_relative( vp_initial.mount_pos_3d(), true );
     if( parts_here.empty() ) {
         return dmg; // We ran out of non removed parts at this location already.
     }
@@ -7943,7 +7958,7 @@ int vehicle::damage( map &here, int p, int dmg, const damage_type_id &type, bool
     vehicle_part &vp_target = part( target_part );
     const vpart_info &vpi_target = vp_target.info();
 
-    const int armor_part = part_with_feature( vp_initial.mount, "ARMOR", true );
+    const int armor_part = part_with_feature( vp_initial.mount_pos_3d(), "ARMOR", true );
     if( armor_part < 0 ) { // Not covered by armor -- damage part
         return damage_direct( here, vp_target, dmg, type );
     }
@@ -7987,7 +8002,7 @@ void vehicle::damage_all( map &here, int dmg1, int dmg2, const damage_type_id &t
         if( distance > 1 ) {
             int net_dmg = rng( dmg1, dmg2 ) / ( distance * distance );
             if( vpi.location != vpart_location_structure || !vpi.has_flag( "PROTRUSION" ) ) {
-                const int shock_absorber = part_with_feature( vp.mount, "SHOCK_ABSORBER", true );
+                const int shock_absorber = part_with_feature( vp.mount_pos_3d(), "SHOCK_ABSORBER", true );
                 if( shock_absorber >= 0 ) {
                     const vehicle_part &vp_shock_absorber = part( shock_absorber );
                     net_dmg = std::max( 0, net_dmg - vp_shock_absorber.info().bonus );
@@ -8038,8 +8053,9 @@ void vehicle::shift_parts( map &here, const point_rel_ms &delta )
  */
 bool vehicle::shift_if_needed( map &here )
 {
-    std::vector<int> vehicle_origin = parts_at_relative( point_rel_ms::zero, true );
-    if( !vehicle_origin.empty() && !parts[ vehicle_origin[ 0 ] ].removed ) {
+    const auto column = relative_parts.find( point_rel_ms::zero );
+    if( column != relative_parts.end() && std::any_of( column->second.begin(), column->second.end(),
+    [this]( int index ) { return !parts[index].removed && !parts[index].is_fake; } ) ) {
         // Shifting is not needed.
         return false;
     }
@@ -8508,15 +8524,15 @@ const std::set<tripoint_abs_ms> &vehicle::get_points( const bool force_refresh,
         const bool no_fake ) const
 {
     if( force_refresh || occupied_cache_pos != pos_abs() ||
-        occupied_cache_direction != face.dir() ) {
+        occupied_cache_direction != face.dir() || occupied_cache_no_fake != no_fake ) {
         occupied_cache_pos = pos_abs();
         occupied_cache_direction = face.dir();
+        occupied_cache_no_fake = no_fake;
         occupied_points.clear();
-        for( const std::pair<const point_rel_ms, std::vector<int>> &part_location : relative_parts ) {
-            if( no_fake && part( part_location.second.front() ).is_fake ) {
-                continue;
+        for( const vehicle_part &part : parts ) {
+            if( !part.removed && part.is_real_or_active_fake() && ( !no_fake || !part.is_fake ) ) {
+                occupied_points.insert( abs_part_pos( part ) );
             }
-            occupied_points.insert( abs_part_pos( part_location.second.front() ) );
         }
     }
 
@@ -9092,6 +9108,25 @@ std::vector<std::reference_wrapper<const vehicle_part>> vehicle::real_parts() co
     }
     return ret;
 }
+tripoint_rel_ms vehicle_part::displaced_mount( map &here, const tripoint_bub_ms &src,
+        const tripoint_rel_ms &dp, int ramp_offset, bool adjust_pos, bool partial, bool moves ) const
+{
+    tripoint_rel_ms next = precalc[partial ? 0 : 1];
+    if( partial ) {
+        next.z() += ( static_cast<int>( moves ) - static_cast<int>( adjust_pos ) ) * dp.z();
+    }
+    const auto ramp_pos = src + dp + next - tripoint( 0, 0, mount_z );
+    if( here.inbounds_z( ramp_pos.z() ) ) {
+        if( here.has_flag( ter_furn_flag::TFLAG_RAMP_UP, ramp_pos ) ) {
+            ++next.z();
+        } else if( here.has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, ramp_pos ) ) {
+            --next.z();
+        }
+    }
+    next.z() -= ramp_offset;
+    return next;
+}
+
 std::set<int> vehicle::advance_precalc_mounts( const point_sm_ms &new_pos,
         map *here, const tripoint_bub_ms &src,
         const tripoint_rel_ms &dp, int ramp_offset, const bool adjust_pos,
@@ -9128,22 +9163,8 @@ std::set<int> vehicle::advance_precalc_mounts( const point_sm_ms &new_pos,
         if( prt.is_real_or_active_fake() ) {
             here->clear_vehicle_point_from_cache( this, src + prt.precalc[0] );
         }
-        // no parts means this is a normal horizontal or vertical move
-        if( parts_to_move.empty() ) {
-            prt.precalc[0] = prt.precalc[1];
-            // partial part movement means we're zero-ing out after missing a ramp
-        } else if( adjust_pos && parts_to_move.find( index ) == parts_to_move.end() ) {
-            prt.precalc[0].z() -= dp.z();
-        } else if( !adjust_pos &&  parts_to_move.find( index ) != parts_to_move.end() ) {
-            prt.precalc[0].z() += dp.z();
-        }
-        const auto ramp_pos = src + dp + prt.precalc[0] - tripoint( 0, 0, prt.mount_z );
-        if( here->has_flag( ter_furn_flag::TFLAG_RAMP_UP, ramp_pos ) ) {
-            prt.precalc[0].z() += 1;
-        } else if( here->has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, ramp_pos ) ) {
-            prt.precalc[0].z() -= 1;
-        }
-        prt.precalc[0].z() -= ramp_offset;
+        prt.precalc[0] = prt.displaced_mount( *here, src, dp, ramp_offset, adjust_pos,
+                             !parts_to_move.empty(), parts_to_move.count( index ) != 0 );
         prt.precalc[1].z() = prt.precalc[0].z();
         smzs.insert( prt.precalc[0].z() );
     }

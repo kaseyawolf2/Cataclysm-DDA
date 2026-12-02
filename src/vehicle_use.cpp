@@ -463,7 +463,7 @@ void vehicle::smash_security_system( map &here )
         const vehicle_part &vp = part( p );
         if( vp.info().has_flag( "SECURITY" ) && !vp.is_broken() ) {
             idx_security = p;
-            idx_controls = part_with_feature( vp.mount, "CONTROLS", true );
+            idx_controls = part_with_feature( vp.mount_pos_3d(), "CONTROLS", true );
             break;
         }
     }
@@ -1320,7 +1320,7 @@ bool vehicle::can_close( int part_index, Character &who )
 
 void vehicle::open_all_at( map &here, int p )
 {
-    for( const int elem : parts_at_relative( parts[p].mount, true, true ) ) {
+    for( const int elem : parts_at_relative( parts[p].mount_pos_3d(), true, true ) ) {
         const vehicle_part &vp = parts[elem];
         if( vp.info().has_flag( VPFLAG_OPENABLE ) ) {
             // Note that this will open multi-square and non-multipart parts in the tile. This
@@ -2351,7 +2351,7 @@ void vehicle::build_interact_menu( veh_menu &menu, map *here, const tripoint_bub
         .on_submit( [this, vp] {
             const vpart_position non_fake( *this, get_non_fake_part( vp.part_index() ) );
             const point_rel_ms start_pos = non_fake.mount_pos().rotate( 2 );
-            g->exam_vehicle( *this, start_pos );
+            g->exam_vehicle( *this, tripoint_rel_ms( start_pos, non_fake.mount_pos_3d().z() ) );
         } );
 
         menu.add( tracking_on ? _( "Forget vehicle position" ) : _( "Remember vehicle position" ) )

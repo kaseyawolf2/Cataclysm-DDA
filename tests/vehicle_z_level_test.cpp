@@ -3,6 +3,7 @@
 #include <sstream>
 #include <string>
 
+#include "activity_actor_definitions.h"
 #include "avatar.h"
 #include "calendar.h"
 #include "cata_catch.h"
@@ -12,6 +13,7 @@
 #include "json.h"
 #include "json_loader.h"
 #include "map_helpers.h"
+#include "player_activity.h"
 #include "player_helpers.h"
 #include "type_id.h"
 #include "veh_type.h"
@@ -69,6 +71,17 @@ TEST_CASE( "vehicle_install_stacked_frames", "[vehicle][deck]" )
         CHECK( veh.parts_at_relative( upper, cached ) == std::vector<int>{ top } );
     }
     CHECK( veh.abs_part_pos( top ) == veh.abs_part_pos( bottom ) + tripoint::above );
+    const int cellar = veh.install_part( here, tripoint_rel_ms::below, frame );
+    REQUIRE( cellar >= 0 );
+    CHECK( veh.abs_part_pos( cellar ) == veh.abs_part_pos( bottom ) + tripoint::below );
+    CHECK_FALSE( veh.can_unmount( veh.part( bottom ), false ).success() );
+    CHECK( veh.can_unmount( veh.part( cellar ), false ).success() );
+
+    // A wreck with two frames on one tile takes overlap damage. Stacked decks are distinct tiles.
+    const int hp = veh.part( top ).hp();
+    veh.damage_all_parts( 0, 0, 0, point_rel_ms::zero, 0 );
+    CHECK( veh.part( top ).hp() == hp );
+    CHECK( veh.part( bottom ).hp() == hp );
 }
 
 TEST_CASE( "vehicle_decks_move_and_carry_passengers", "[vehicle][deck]" )
@@ -93,10 +106,57 @@ TEST_CASE( "vehicle_decks_move_and_carry_passengers", "[vehicle][deck]" )
     REQUIRE( veh->install_part( here, upper, ladder ) >= 0 );
     here.add_vehicle_to_cache( veh );
 
+    SECTION( "the construction activity builds a walkable extension on the chosen deck" ) {
+        const auto extension = upper + point::east;
+        const vpart_id support( "frame_wood_light_handle" );
+        rider.setpos( here, start + tripoint::south );
+        const auto supplies = rider.pos_bub( here );
+        here.add_item_or_charges( supplies, item( support->base_item ) );
+        here.add_item_or_charges( supplies, item( itype_id( "rope_6" ) ) );
+        rider.invalidate_crafting_inventory();
+        player_activity activity;
+        vehicle_activity_actor install( VEHICLE_INSTALL, 10_minutes, veh, veh->abs_part_pos( top ),
+                                        -extension, top, support );
+        install.complete_vehicle( activity, rider );
+        const auto built = veh->parts_at_relative( extension, true );
+        REQUIRE( built.size() == 1 );
+        CHECK( veh->part( built.front() ).info().id == support );
+        CHECK( veh->parts_at_relative( tripoint_rel_ms( extension.xy(), 0 ), true ).empty() );
+        const int aisle = veh->install_part( here, extension, vpart_id( "aisle" ) );
+        REQUIRE( aisle >= 0 );
+        here.add_vehicle_to_cache( veh );
+        here.board_vehicle( veh->bub_part_pos( here, bottom ), &rider );
+        REQUIRE( g->move_between_vehicle_decks( 1 ) );
+        REQUIRE( g->walk_move( veh->bub_part_pos( here, aisle ) ) );
+        CHECK( rider.pos_abs() == veh->abs_part_pos( aisle ) );
+        CHECK( veh->get_passenger( aisle ) == &rider );
+        REQUIRE( g->walk_move( veh->bub_part_pos( here, top ) ) );
+        REQUIRE( g->move_between_vehicle_decks( -1 ) );
+        here.unboard_vehicle( rider.pos_bub( here ) );
+    }
+
+    SECTION( "a destroyed connection separates decks at their world positions" ) {
+        const auto wing_mount = upper + point::east;
+        const int wing = veh->install_part( here, wing_mount, frame );
+        REQUIRE( wing >= 0 );
+        const auto wing_pos = veh->abs_part_pos( wing );
+        const auto base_pos = veh->abs_part_pos( bottom );
+        here.add_vehicle_to_cache( veh );
+        REQUIRE( veh->find_and_split_vehicles( here, { top } ) );
+        here.rebuild_vehicle_level_caches();
+        const auto detached = here.veh_at( wing_pos );
+        REQUIRE( detached );
+        CHECK( &detached->vehicle() != veh );
+        CHECK( detached->mount_pos_3d() == tripoint_rel_ms::zero );
+        REQUIRE( here.veh_at( base_pos ) );
+        CHECK( &here.veh_at( base_pos )->vehicle() == veh );
+    }
+
     SECTION( "a wall on the upper level hits the upper frame" ) {
         const auto ahead = tripoint_rel_ms::east;
         const auto wall = veh->bub_part_pos( here, top ) + ahead;
         here.ter_set( wall, ter_id( "t_wall" ) );
+        veh->precalc_mounts( 1, veh->face.dir(), point_rel_ms::zero );
         std::vector<veh_collision> colls;
         REQUIRE( veh->collision( here, colls, ahead, true ) );
         CHECK( std::any_of( colls.begin(), colls.end(), [top]( const veh_collision &c ) {
@@ -110,10 +170,18 @@ TEST_CASE( "vehicle_decks_move_and_carry_passengers", "[vehicle][deck]" )
         REQUIRE( rider.pos_abs() == veh->abs_part_pos( top ) );
         const auto before = rider.pos_abs();
         veh->precalc_mounts( 1, 90_degrees, point_rel_ms::zero );
-        here.displace_vehicle( *veh, tripoint_rel_ms::east );
-        CHECK( rider.pos_abs() != before );
+        REQUIRE( here.displace_vehicle( *veh, tripoint_rel_ms::east ) );
+        veh->face.init( 90_degrees );
+        CHECK( rider.pos_abs() != before + tripoint::east );
         CHECK( rider.pos_abs() == veh->abs_part_pos( top ) );
         CHECK( veh->abs_part_pos( top ) == veh->abs_part_pos( bottom ) + tripoint::above );
+        std::ostringstream saved;
+        JsonOut json( saved );
+        veh->serialize( json );
+        veh->deserialize( json_loader::from_string( saved.str() ).get_object() );
+        here.rebuild_vehicle_level_caches();
+        REQUIRE( rider.pos_abs() == veh->abs_part_pos( top ) );
+        REQUIRE( veh->get_passenger( veh->boarded_parts().at( 0 ) ) == &rider );
         REQUIRE( g->move_between_vehicle_decks( -1 ) );
         CHECK( rider.pos_abs() == veh->abs_part_pos( bottom ) );
         here.unboard_vehicle( rider.pos_bub( here ) );

@@ -12063,14 +12063,12 @@ void vehicle_activity_actor::finish( player_activity &act, Character &you )
     if( !you.is_npc() ) {
         if( vp ) {
             here.invalidate_map_cache( here.get_abs_sub().z() );
-            // TODO: Z (and also where the activity is queued)
-            // Or not, because the vehicle coordinates are dropped anyway
             if( you.backlog.empty() || !you.backlog.front().is_multi_type() ) {
                 const point_rel_ms &mount_loc = vp_mount_location.xy();
                 if( vp->vehicle().is_appliance() ) {
                     g->exam_appliance( vp->vehicle(), mount_loc );
                 } else {
-                    g->exam_vehicle( vp->vehicle(), mount_loc );
+                    g->exam_vehicle( vp->vehicle(), tripoint_rel_ms( mount_loc, vp_mount_location_opp.z() ) );
                 }
             }
             return;
@@ -12387,10 +12385,10 @@ void vehicle_activity_actor::complete_vehicle( player_activity &act, Character &
             }
 
             // Save these values now so they aren't lost when parts or vehicles are destroyed.
-            const point_rel_ms part_mount = vp->mount;
+            const tripoint_rel_ms part_mount = vp->mount_pos_3d();
             const tripoint_bub_ms part_pos = veh.bub_part_pos( here, *vp );
 
-            veh.unlink_cables( here, part_mount, you,
+            veh.unlink_cables( here, part_mount.xy(), you,
                                false, /* unneeded as items will be unlinked if the connected part is removed */
                                appliance_removal || vpi.location == vpart_location_structure,
                                appliance_removal || vpi.has_flag( VPFLAG_CABLE_PORTS ) || vpi.has_flag( VPFLAG_BATTERY ) );

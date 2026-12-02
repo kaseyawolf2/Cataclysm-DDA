@@ -882,7 +882,7 @@ veh_collision vehicle::part_collision( map &here, int part, const tripoint_abs_m
     tripoint_bub_ms pos = here.get_bub( p );
     // Vertical collisions need to be handled differently
     // All collisions have to be either fully vertical or fully horizontal for now
-    const bool vert_coll = bash_floor || p.z() != sm_pos.z();
+    const bool vert_coll = bash_floor || p.z() != abs_part_pos( part ).z();
     Creature *critter = get_creature_tracker().creature_at( p, true );
     Character *ph = dynamic_cast<Character *>( critter );
 
@@ -992,7 +992,7 @@ veh_collision vehicle::part_collision( map &here, int part, const tripoint_abs_m
                    !here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_TINY, pos ) ) &&
                  // Protrusions don't collide with short terrain.
                  // Tiny also doesn't, but it's already excluded unless there's a wheel present.
-                 !( part_with_feature( vp.mount, "PROTRUSION", true ) >= 0 &&
+                 !( part_with_feature( vp.mount_pos_3d(), "PROTRUSION", true ) >= 0 &&
                     here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_SHORT, pos ) ) &&
                  // These are bashable, but don't interact with vehicles.
                  !here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_NOCOLLIDE, pos ) &&
@@ -2287,10 +2287,18 @@ void vehicle::check_falling_or_floating()
         return;
     }
 
+    // Only the bottom of each occupied column can contact water or support the vehicle.
+    std::map<point_abs_ms, int> bottom;
+    for( const tripoint_abs_ms &pos : pts ) {
+        auto [it, inserted] = bottom.emplace( pos.xy(), pos.z() );
+        if( !inserted ) {
+            it->second = std::min( it->second, pos.z() );
+        }
+    }
     size_t deep_water_tiles = 0;
     size_t water_tiles = 0;
-    for( const tripoint_abs_ms &position : pts ) {
-        const tripoint_bub_ms pos = here.get_bub( position );
+    for( const auto &[xy, z] : bottom ) {
+        const tripoint_bub_ms pos = here.get_bub( tripoint_abs_ms( xy, z ) );
         deep_water_tiles += here.has_flag( ter_furn_flag::TFLAG_DEEP_WATER, pos ) ? 1 : 0;
         water_tiles += here.has_flag( ter_furn_flag::TFLAG_SWIMMABLE, pos ) ? 1 : 0;
         if( !is_falling ) {
@@ -2299,9 +2307,9 @@ void vehicle::check_falling_or_floating()
         is_falling = !has_support( pos, true );
     }
     // in_deep_water if 2/3 of the vehicle is in deep water
-    in_deep_water = 3 * deep_water_tiles >= 2 * pts.size();
+    in_deep_water = 3 * deep_water_tiles >= 2 * bottom.size();
     // in_water if 1/2 of the vehicle is in water at all
-    in_water =  2 * water_tiles >= pts.size();
+    in_water =  2 * water_tiles >= bottom.size();
 }
 
 float map::vehicle_wheel_traction( const vehicle &veh, bool ignore_movement_modifiers )
@@ -2573,7 +2581,7 @@ void vehicle::update_active_fakes()
         const vehicle_part &part_real = parts.at( part_fake.fake_part_to );
         const tripoint_rel_ms &fake_precalc = part_fake.precalc[0];
         const tripoint_rel_ms &real_precalc = part_real.precalc[0];
-        const vpart_edge_info &real_edge = edges[part_real.mount];
+        const vpart_edge_info &real_edge = edges[part_real.mount_pos_3d()];
         const bool is_protrusion = part_real.info().has_flag( "PROTRUSION" );
 
         if( real_edge.forward != -1 ) {

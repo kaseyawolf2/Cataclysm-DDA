@@ -2414,7 +2414,7 @@ void npc::execute_action( npc_action action )
                     const npc *who = pt.crew();
                     if( who && who->getID() == getID() ) {
                         priority = 4;
-                    } else if( veh->part_with_feature( vp.mount_pos(), "SEATBELT", true ) >= 0 ) {
+                    } else if( veh->part_with_feature( vp.mount_pos_3d(), "SEATBELT", true ) >= 0 ) {
                         priority = 3;
                     } else {
                         priority = 2;

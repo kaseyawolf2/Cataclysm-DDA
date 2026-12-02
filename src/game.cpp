@@ -961,7 +961,7 @@ bool game::start_game()
                     u.setpos( pos );
 
                     // Delete the items that would have spawned here from a "corpse"
-                    for( const int sp : v.v->parts_at_relative( vp.mount_pos(), true ) ) {
+                    for( const int sp : v.v->parts_at_relative( vp.mount_pos_3d(), true ) ) {
                         vpart_reference( *v.v, sp ).items().clear();
                     }
 
@@ -5095,7 +5095,7 @@ void game::exam_appliance( vehicle &veh, const point_rel_ms &c )
     veh_app_interact::run( here, veh, c );
 }
 
-void game::exam_vehicle( vehicle &veh, const point_rel_ms &c )
+void game::exam_vehicle( vehicle &veh, const tripoint_rel_ms &cursor )
 {
     map &here = get_map();
 
@@ -5103,7 +5103,7 @@ void game::exam_vehicle( vehicle &veh, const point_rel_ms &c )
         add_msg( m_info, _( "This is your %s" ), veh.name );
         return;
     }
-    veh_interact::run( here, veh, c );
+    veh_interact::run( here, veh, cursor );
 }
 
 void game::open_gate( const tripoint_bub_ms &p )
@@ -5167,8 +5167,8 @@ void game::control_vehicle( const std::optional<tripoint_bub_ms> &p )
 
     if( const optional_vpart_position vp = here.veh_at( target_pos ) ) {
         veh = &vp->vehicle();
-        const int controls_idx = veh->avail_part_with_feature( vp->mount_pos(), "CONTROLS" );
-        const int reins_idx = veh->avail_part_with_feature( vp->mount_pos(), "CONTROL_ANIMAL" );
+        const int controls_idx = veh->avail_part_with_feature( vp->mount_pos_3d(), "CONTROLS" );
+        const int reins_idx = veh->avail_part_with_feature( vp->mount_pos_3d(), "CONTROL_ANIMAL" );
         controls_ok = controls_idx >= 0; // controls available to "drive"
         reins_ok = reins_idx >= 0 // reins + animal available to "drive"
                    && veh->has_engine_type( fuel_type_animal, false )

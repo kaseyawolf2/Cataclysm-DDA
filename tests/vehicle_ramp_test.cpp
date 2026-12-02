@@ -92,7 +92,7 @@ static void clear_game_and_set_ramp( const int transit_x, bool use_ramp, bool up
 // Spawn a vehicle
 // Drive it over the ramp, and confirm that the vehicle changes z-levels
 static void ramp_transition_angled( const vproto_id &veh_id, const units::angle angle,
-                                    const int transition_x, bool use_ramp, bool up )
+                                    const int transition_x, bool use_ramp, bool up, bool upper_deck = false )
 {
     map &here = get_map();
     clear_game_and_set_ramp( transition_x, use_ramp, up );
@@ -111,6 +111,13 @@ static void ramp_transition_angled( const vproto_id &veh_id, const units::angle 
     }
 
     vehicle &veh = *veh_ptr;
+    const int passenger_deck = upper_deck ? 1 : 0;
+    if( upper_deck ) {
+        const tripoint_rel_ms above( 0, 0, 1 );
+        REQUIRE( veh.install_part( here, above, vpart_id( "frame" ) ) >= 0 );
+        REQUIRE( veh.install_part( here, above, vpart_id( "deck_ladder" ) ) >= 0 );
+        here.add_vehicle_to_cache( &veh );
+    }
     veh.check_falling_or_floating();
 
     REQUIRE( !veh.is_in_water() );
@@ -124,11 +131,12 @@ static void ramp_transition_angled( const vproto_id &veh_id, const units::angle 
     if( player_character.pos_bub( here ) != map_starting_point ) {
         return;
     }
-    get_map().board_vehicle( map_starting_point, &player_character );
-    REQUIRE( player_character.pos_bub( here ) == map_starting_point );
-    if( player_character.pos_bub( here ) != map_starting_point ) {
-        return;
+    const tripoint_bub_ms boarding = map_starting_point + tripoint( 0, 0, passenger_deck );
+    if( upper_deck ) {
+        REQUIRE( g->vertical_shift( boarding.z() ) );
     }
+    get_map().board_vehicle( boarding, &player_character );
+    REQUIRE( player_character.pos_bub( here ) == boarding );
     const int transition_cycle = 3;
     veh.cruise_velocity = 0;
     veh.velocity = 0;
@@ -170,11 +178,11 @@ static void ramp_transition_angled( const vproto_id &veh_id, const units::angle 
             const tripoint_bub_ms &ppos = vp.pos_bub( here );
             CAPTURE( ppos );
             if( cycles > ( transition_cycle - pmount.x() ) ) {
-                CHECK( ppos.z() == target_z );
+                CHECK( ppos.z() == target_z + vp.part().mount_z );
             } else {
-                CHECK( ppos.z() == 0 );
+                CHECK( ppos.z() == vp.part().mount_z );
             }
-            if( pmount.x() == 0 && pmount.y() == 0 ) {
+            if( pmount == point_rel_ms::zero && vp.part().mount_z == passenger_deck ) {
                 CHECK( player_character.pos_bub() == ppos );
             }
         }
@@ -186,13 +194,23 @@ static void ramp_transition_angled( const vproto_id &veh_id, const units::angle 
                 VPFLAG_BOARDABLE, true );
     REQUIRE( vp );
     if( vp ) {
-        const int z_change = map_starting_point.z() - player_character.posz();
+        const int z_change = map_starting_point.z() - here.get_abs_sub().z();
         here.unboard_vehicle( *vp, &player_character, false );
         here.ter_set( map_starting_point, ter_id( "t_pavement" ) );
         player_character.setpos( here, map_starting_point );
         if( z_change ) {
             g->vertical_move( z_change, true );
         }
+    }
+}
+
+TEST_CASE( "vehicle_upper_deck_passenger_crosses_ramp", "[vehicle][deck][ramp]" )
+{
+    SECTION( "ascending" ) {
+        ramp_transition_angled( vproto_id( "motorcycle" ), 180_degrees, 60, true, true, true );
+    }
+    SECTION( "descending" ) {
+        ramp_transition_angled( vproto_id( "motorcycle" ), 180_degrees, 60, true, false, true );
     }
 }
 

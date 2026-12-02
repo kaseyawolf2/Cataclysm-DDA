@@ -250,9 +250,9 @@ void orient_part( map &here, vehicle *veh, const vpart_info &vpinfo, int partnum
     veh->part( partnum ).direction = dir;
 }
 
-void veh_interact::run( map &here, vehicle &veh, const point_rel_ms &p )
+void veh_interact::run( map &here, vehicle &veh, const tripoint_rel_ms &cursor )
 {
-    veh_interact vehint( here, veh, p );
+    veh_interact vehint( here, veh, cursor );
     vehint.do_main_loop( here );
     vehint.assign_activity( here );
 }
@@ -287,8 +287,8 @@ std::optional<vpart_reference> veh_interact::select_part( map &here, const vehic
 /**
  * Creates a blank veh_interact window.
  */
-veh_interact::veh_interact( map &here, vehicle &veh, const point_rel_ms &p )
-    : cursor_vp_mount( p ), veh( &veh ), main_context( "VEH_INTERACT", keyboard_mode::keycode )
+veh_interact::veh_interact( map &here, vehicle &veh, const tripoint_rel_ms &cursor )
+    : cursor_deck( cursor.z() ), cursor_vp_mount( cursor.xy() ), veh( &veh ), main_context( "VEH_INTERACT", keyboard_mode::keycode )
 {
     main_context.register_directions();
     main_context.register_action( "QUIT" );
@@ -1121,6 +1121,7 @@ void veh_interact::do_repair( map &here )
     if( reason == task_reason::INVALID_TARGET ) {
         vehicle_part *most_repairable = get_most_repairable_part();
         if( most_repairable && most_repairable->is_repairable() ) {
+            cursor_deck = most_repairable->mount_z;
             move_cursor( here, ( most_repairable->mount.raw() + cursor_vp_mount ).rotate( 3 ) );
             return;
         }
@@ -1709,6 +1710,7 @@ void veh_interact::overview( map &here,
         }
 
         if( overview_pos >= 0 && static_cast<size_t>( overview_pos ) < overview_opts.size() ) {
+            cursor_deck = overview_opts[overview_pos].part->mount_z;
             move_cursor( here, ( overview_opts[overview_pos].part->mount.raw() + cursor_vp_mount ).rotate(
                              3 ) );
         }
