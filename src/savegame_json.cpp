@@ -3684,6 +3684,9 @@ void vehicle_part::deserialize( const JsonObject &data )
 
     data.read( "mount_dx", mount.x() );
     data.read( "mount_dy", mount.y() );
+    // Older saves have no permanent deck offset.
+    mount_z = 0;
+    data.read( "mount_dz", mount_z );
     data.read( "open", open );
     int direction_int;
     data.read( "direction", direction_int );
@@ -3742,6 +3745,9 @@ void vehicle_part::serialize( JsonOut &json ) const
     json.member( "base", base );
     json.member( "mount_dx", mount.x() );
     json.member( "mount_dy", mount.y() );
+    if( mount_z != 0 ) {
+        json.member( "mount_dz", mount_z );
+    }
     json.member( "open", open );
     json.member( "direction", std::lround( to_degrees( direction ) ) );
     json.member( "blood", blood );

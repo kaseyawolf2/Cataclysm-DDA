@@ -463,6 +463,11 @@ struct vehicle_part {
         /** mount point: x is on the forward/backward axis, y is on the left/right axis */
         point_rel_ms mount;
 
+        /** Permanent deck offset from the vehicle origin.  This is distinct from
+         * the temporary ramp displacement in precalc and is not yet used for
+         * positioning or mounting parts. */
+        int mount_z = 0;
+
         /** mount translated to face.dir [0] and turn_dir [1] */
         std::array<tripoint_rel_ms, 2> precalc = { { tripoint_rel_ms( -1, -1, 0 ), tripoint_rel_ms( -1, -1, 0 ) } };
 
