@@ -84,6 +84,7 @@
 #include "type_id.h"
 #include "ui_manager.h"
 #include "uistate.h"
+#include "veh_type.h"
 #include "vehicle.h"
 #include "vpart_position.h"
 #include "worldfactory.h"
@@ -319,6 +320,27 @@ bool game::load( const std::string &world )
     return true;
 }
 
+// Older deck saves can list the avatar on the tile they climbed off as well as their actual seat.
+static void reconcile_avatar_passenger( map &here, avatar &rider )
+{
+    const auto seat = here.veh_at( rider.pos_bub( here ) ).part_with_feature( VPFLAG_BOARDABLE, false );
+    const bool aboard = rider.in_vehicle && seat && seat->part().has_flag( vp_flag::passenger_flag ) &&
+                        seat->part().passenger_id == rider.getID();
+    for( const wrapped_vehicle &veh : here.get_vehicles() ) {
+        for( const vpart_reference &vp : veh.v->get_any_parts( VPFLAG_BOARDABLE ) ) {
+            if( vp.part().has_flag( vp_flag::passenger_flag ) && vp.part().passenger_id == rider.getID() &&
+                !( aboard && &vp.part() == &seat->part() ) ) {
+                vp.part().remove_flag( vp_flag::passenger_flag );
+                veh.v->invalidate_mass();
+            }
+        }
+    }
+    if( rider.in_vehicle && !aboard ) {
+        rider.in_vehicle = false;
+        rider.controlling_vehicle = false;
+    }
+}
+
 bool game::load( const save_t &name )
 {
     map &here = get_map();
@@ -445,6 +467,8 @@ bool game::load( const save_t &name )
                             }
                         }
                     }
+
+                    reconcile_avatar_passenger( here, u );
 
                     // populate calendar caches now, after active world is set, but before we do
                     // anything else, to ensure they pick up the correct value from the save's

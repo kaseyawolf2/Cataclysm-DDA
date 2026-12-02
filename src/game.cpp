@@ -9832,6 +9832,12 @@ void game::vertical_move( int movez, bool force, bool peeking )
 
     here.invalidate_map_cache( here.get_abs_sub().z() );
     here.build_map_cache( here.get_abs_sub().z() );
+    if( force && movez < 0 && !u.in_vehicle && !u.is_mounted() ) {
+        const auto landing = here.veh_at( u.pos_bub( here ) ).part_with_feature( VPFLAG_BOARDABLE, true );
+        if( landing && !landing->get_passenger() ) {
+            here.board_vehicle( u.pos_bub( here ), &u );
+        }
+    }
     u.gravity_check();
 
     u.recoil = MAX_RECOIL;
@@ -11325,6 +11331,9 @@ void game::climb_down_using( const tripoint_bub_ms &examp, climbing_aid_id aid_i
     float weary_mult = 1.0f / you.exertion_adjusted_move_multiplier( ACTIVE_EXERCISE );
 
     you.mod_moves( -to_moves<int>( 1_seconds + 1_seconds * fall_mod ) * weary_mult );
+    if( you.in_vehicle ) {
+        here.unboard_vehicle( you.pos_bub( here ) );
+    }
     you.setpos( here, examp, false );
 
     // Pre-descent message.

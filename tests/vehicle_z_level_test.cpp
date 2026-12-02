@@ -191,6 +191,48 @@ TEST_CASE( "vehicle_decks_move_and_carry_passengers", "[vehicle][deck]" )
         here.unboard_vehicle( rider.pos_bub( here ) );
     }
 
+    SECTION( "lowering over the edge releases the upper deck passenger" ) {
+        const auto lip = veh->bub_part_pos( here, top ) + tripoint::east;
+        here.ter_set( lip, ter_id( "t_open_air" ) );
+        const auto landing = here.get_abs( lip + tripoint::below );
+        int aisle = -1;
+        SECTION( "onto pavement" ) {
+            here.ter_set( here.get_bub( landing ), ter_id( "t_pavement" ) );
+        }
+        SECTION( "onto a lower deck aisle" ) {
+            const auto extension = lower + point::east;
+            REQUIRE( veh->install_part( here, extension, frame ) >= 0 );
+            aisle = veh->install_part( here, extension, vpart_id( "aisle" ) );
+            REQUIRE( aisle >= 0 );
+            here.add_vehicle_to_cache( veh );
+        }
+        here.board_vehicle( veh->bub_part_pos( here, bottom ), &rider );
+        REQUIRE( g->move_between_vehicle_decks( 1 ) );
+        REQUIRE( veh->get_passenger( top ) == &rider );
+
+        // The risk prompt is declined in test mode.
+        const auto ledge = here.get_bub( landing + tripoint::above );
+        g->climb_down_using( ledge, climbing_aid_id( "default" ) );
+        REQUIRE( rider.pos_abs() == veh->abs_part_pos( top ) );
+        REQUIRE( veh->get_passenger( top ) == &rider );
+
+        // A grapnel makes the same ledge descent deterministic.
+        rider.i_add( item( itype_id( "grapnel" ) ) );
+        rider.set_dex_base( 20 );
+        g->climb_down_using( ledge, climbing_aid_id( "item_grapnel" ), true );
+        REQUIRE( rider.pos_abs() == landing );
+        CHECK( veh->get_passenger( top ) == nullptr );
+        CHECK( rider.in_vehicle == ( aisle >= 0 ) );
+        if( aisle >= 0 ) {
+            CHECK( veh->get_passenger( aisle ) == &rider );
+        }
+        REQUIRE( g->walk_move( veh->bub_part_pos( here, bottom ) ) );
+        REQUIRE( g->move_between_vehicle_decks( 1 ) );
+        CHECK( veh->get_passenger( top ) == &rider );
+        REQUIRE( g->move_between_vehicle_decks( -1 ) );
+        here.unboard_vehicle( rider.pos_bub( here ) );
+    }
+
     SECTION( "a destroyed connection separates decks at their world positions" ) {
         const auto wing_mount = upper + point::east;
         const int wing = veh->install_part( here, wing_mount, frame );
